@@ -1,0 +1,8 @@
+*.exe
+*.zip
+*.pdb
+*.local.md
+checks.txt
+.vs/
+bin/
+obj/
