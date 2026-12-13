@@ -1,0 +1,94 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Collections.Generic;
+using System.Web.Script.Serialization;
+using System.Threading;
+
+public sealed class Tactic {
+    public string Title {get;set;}
+    public List<List<int>> Stages {get;set;}
+    public bool Immediate {get;set;}
+    public bool Sure {get;set;}
+    public bool Skip {get;set;}
+    public bool Probability {get;set;}
+    public Tactic(){
+        Stages=new List<List<int>>{new List<int>()};
+        Immediate=Sure=Skip=true;
+    }
+    internal Tactic Copy(){
+        var t=(Tactic)MemberwiseClone();
+        t.Stages=Stages.Select(s=>s.ToList()).ToList();
+        return t;
+    }
+    internal void Validate(){
+        if(string.IsNullOrWhiteSpace(Title)||Title.Length>24||Title.Any(char.IsControl)
+          || Stages==null||Stages.Count<1||Stages.Count>30||Stages.Any(s=>s==null||s.Count>30))
+            throw new Exception("Проверь название (1–24 символа) и этапы.");
+        var a=Stages.SelectMany(s=>s).ToArray();
+        if(a.Any(i=>i<0||i>=30)||a.Distinct().Count()!=a.Length)
+            throw new Exception("Клетки вне поля или повторяются.");
+    }
+    public override string ToString(){return Title;}
+}
+public sealed class Library {
+    public List<Tactic> Custom {get;set;}
+    public string Active {get;set;}
+    static readonly string PathName=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"SnowmanHelper","tactics.json");
+    internal static Tactic[] Defaults(){
+        var classic=new Tactic{Title="Схема · A3 → B1"};
+        classic.Stages[0].AddRange(new[]{12,1,9,17,20,28});
+        var strict=classic.Copy();strict.Title="Сначала 6 точек";strict.Sure=strict.Immediate=strict.Skip=false;
+        return new[]{classic,strict,new Tactic{Title="Умная",Immediate=false},new Tactic{Title="По вероятности",Immediate=false,Probability=true}};
+    }
+    public Library(){Custom=new List<Tactic>();Active=Defaults()[0].Title;}
+    internal List<Tactic> All(){return Defaults().Concat(Custom).ToList();}
+    internal Tactic Current(){return All().FirstOrDefault(t=>t.Title==Active)??Defaults()[0];}
+    internal static T Read<T>(string file){
+        if(new FileInfo(file).Length>512000)throw new Exception("Слишком большой JSON.");
+        return new JavaScriptSerializer().Deserialize<T>(File.ReadAllText(file));
+    }
+    internal static void Write(string path,object value){
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        var tmp=path+"."+Guid.NewGuid()+".tmp";
+        File.WriteAllText(tmp,new JavaScriptSerializer().Serialize(value));
+        if(File.Exists(path))File.Replace(tmp,path,null);else File.Move(tmp,path);
+    }
+    internal static Library Load(){
+        if(!File.Exists(PathName))return new Library();
+        var lib=Read<Library>(PathName);
+        foreach(var t in lib.Custom)t.Validate();
+        if(lib.All().Select(t=>t.Title).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=lib.All().Count)
+            throw new Exception("Совпадают имена тактик.");
+        return lib;
+    }
+    internal void Save(){Write(PathName,this);}
+}
+
+// Each node groups games with exactly the same observed moves.
+// Only compatible layouts are passed to the solver, never the sampled answer.
+static class Simulation {
+    internal static int[] Run(Tactic tactic,int n,CancellationToken token){
+        var rng=new Random(39);
+        var games=Enumerable.Range(0,n).Select(i=>Solver.Layouts[rng.Next(Solver.Layouts.Count)]).ToList();
+        var hist=new int[31];
+        Play(tactic,new int[30],games,Solver.Layouts,0,hist,token);
+        return hist;
+    }
+    static int Read(int mask,int i){
+        return 1+2*((mask>>i)&1)+((mask&Solver.Around[i])!=0?1:0);
+    }
+    static void Play(Tactic t,int[] b,List<int> games,List<int> possible,int depth,int[] hist,CancellationToken token){
+        token.ThrowIfCancellationRequested();
+        if(b.Count(x=>x>=3)==4){hist[depth]+=games.Count;return;}
+        var s=new Solver(b,t,possible);
+        int k=s.Best;
+        if(k<0||b[k]!=0)throw new Exception("Нет допустимого хода.");
+        foreach(var group in games.GroupBy(m=>Read(m,k))){
+            b[k]=group.Key;
+            Play(t,b,group.ToList(),possible.FindAll(m=>Read(m,k)==group.Key),depth+1,hist,token);
+            b[k]=0;
+        }
+    }
+}
+

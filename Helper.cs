@@ -8,6 +8,8 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 
+[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.1.0.0")]
 sealed class Helper:Form {
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h,int id,uint mods,uint key);
@@ -20,6 +22,8 @@ sealed class Helper:Form {
         if(args.Length>0 && args[0]=="--test"){Tests.Run(args);return;}
         Application.Run(new Helper());
     }
+    Library lib;
+    Tactic active;
     readonly Timer timer=new Timer();
     readonly Color ink=C("F1F6FF"), soft=C("ADBED4"), mint=C("60E1CA"), amber=C("FFBA62"), panel=C("1B2B42");
     static Color C(string s){return ColorTranslator.FromHtml("#"+s);}
@@ -34,7 +38,9 @@ sealed class Helper:Form {
         AutoScaleMode=AutoScaleMode.None;
         FormBorderStyle=FormBorderStyle.None;
         Text="Snowman Helper";
-        ClientSize=new Size(326,460);
+        ClientSize=new Size(326,510);
+        try{lib=Library.Load();}catch(Exception ex){MessageBox.Show("Ошибка тактик. "+ex.Message);lib=new Library();}
+        active=lib.Current();
         StartPosition=FormStartPosition.Manual;
         TopMost=true;DoubleBuffered=true;BackColor=C("101A2B");
         var a=Screen.PrimaryScreen.WorkingArea;
@@ -103,9 +109,14 @@ sealed class Helper:Form {
         }finally{busy=false;}
     }
     internal void ShowBoard(int[] data){
-        board=data;result=new Solver(data);
+        board=data;result=new Solver(data,active);
         status=result.Found==4?"Карточка закрыта":result.Total==0?"Рамки не сходятся": "Поле найдено";
         Invalidate();
+    }
+    void SelectPlan(Tactic t){
+        active=t;lib.Active=t.Title;
+        try{lib.Save();}catch(Exception ex){MessageBox.Show(this,ex.Message);}
+        if(board!=null)ShowBoard(board);else Invalidate();
     }
     protected override void OnMouseDown(MouseEventArgs e){
         if(e.Button!=MouseButtons.Left)return;
@@ -117,7 +128,22 @@ sealed class Helper:Form {
                 Directory.CreateDirectory(Path.GetDirectoryName(config));
                 File.WriteAllLines(config,new[]{Left.ToString(),Top.ToString()});
             }catch{}
-        }else if(e.Y>=405&&e.Y<447){
+        }else if(e.Y>=404&&e.Y<445){
+            if(e.X<207){
+                var menu=new ContextMenuStrip{Font=new Font("Segoe UI",10),BackColor=panel,ForeColor=ink};
+                foreach(var t in lib.All()){
+                    var choice=t;
+                    var item=new ToolStripMenuItem(t.Title.Replace("&","&&")){Checked=t.Title==active.Title};
+                    item.Click+=delegate{SelectPlan(choice);};menu.Items.Add(item);
+                }
+                menu.Closed+=delegate{BeginInvoke((Action)(()=>menu.Dispose()));};
+                menu.Show(this,new Point(15,444),ToolStripDropDownDirection.AboveRight);
+            }else{
+                generation++;timer.Stop();
+                try{using(var editor=new Editor(lib))editor.ShowDialog(this);}
+                finally{active=lib.Current();pending=null;Clear(paused?"Сканирование выключено":"Ищу поле");timer.Start();}
+            }
+        }else if(e.Y>=455&&e.Y<497){
             if(e.X<200)Pause();
             else{paused=false;generation++;pending=null;region=Rectangle.Empty;Clear("Ищу поле");}
         }
@@ -146,8 +172,8 @@ sealed class Helper:Form {
         int best=result==null?-1:result.Best;
         if(best>=0){
             LabelAt(g,Solver.Name(best),19,50,76,69,36,mint,true,true);
-            LabelAt(g,"Следующий ход",100,57,200,27,16,ink,true);
-            LabelAt(g,result.Hits[best]==result.Total?"Во всех раскладках":"Шанс кейса  "+result.Chance(best),100,84,206,25,14,soft);
+            LabelAt(g,result.Reason,100,57,204,27,15,ink,true);
+            LabelAt(g,"Шанс кейса  "+result.Chance(best),100,84,206,25,14,soft);
         }else{
             LabelAt(g,paused?"Пауза":status,27,55,275,29,15,ink,true);
             LabelAt(g,paused?"Нажми «Продолжить»":result!=null&&result.Found==4?"Жду следующую карточку":"Покажи все 30 клеток целиком",27,83,275,25,13,soft);
@@ -177,11 +203,18 @@ sealed class Helper:Form {
         }
         LabelAt(g,"Кейсы   "+(result==null?"–":result.Found.ToString())+" / 4",16,364,119,32,14,amber,true);
         LabelAt(g,board==null?"Открыто   – / 30":"Открыто   "+board.Count(x=>x!=0)+" / 30",165,364,145,32,14,soft,false,true);
-        Tile(g,paused?mint:C("27435D"),15,405,180,40);
-        Tile(g,panel,202,405,109,40);
-        LabelAt(g,(paused?"Продолжить":"Пауза")+(hot?"   F8":""),15,405,180,40,14,paused?BackColor:ink,true,true);
-        LabelAt(g,"Найти поле",202,405,109,40,14,ink,true,true);
+        Tile(g,panel,15,404,188,39);
+        LabelAt(g,active.Title.Length>18?active.Title.Substring(0,17)+"…":active.Title,24,404,153,39,13,ink,true);
+        LabelAt(g,"▼",178,404,19,39,11,mint,true,true);
+        Tile(g,panel,210,404,101,39);
+        LabelAt(g,"Тактики",210,404,101,39,14,mint,true,true);
+        Tile(g,paused?mint:C("27435D"),15,455,180,40);
+        Tile(g,panel,202,455,109,40);
+        LabelAt(g,(paused?"Продолжить":"Пауза")+(hot?"   F8":""),15,455,180,40,14,paused?BackColor:ink,true,true);
+        LabelAt(g,"Найти поле",202,455,109,40,14,ink,true,true);
     }
 }
+
+
 
 

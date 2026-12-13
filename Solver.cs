@@ -5,7 +5,7 @@ using System.Linq;
 // 0 hidden, 1/2 ordinary, 3/4 case. Even positive numbers have an amber border.
 sealed class Solver {
     internal static readonly int[] Around=new int[30], Stars={9,20,1,12,17,28};
-    static readonly List<int> Layouts=new List<int>();
+    internal static readonly List<int> Layouts=new List<int>();
     internal readonly int[] Hits=new int[30];
     internal int Total, Best=-1, Found;
     internal static string Name(int n){return ""+(char)('A'+n%6)+(1+n/6);}
@@ -21,7 +21,8 @@ sealed class Solver {
         for(int c=b+1;c<29;c++)for(int d=c+1;d<30;d++)
             Layouts.Add((1<<a)|(1<<b)|(1<<c)|(1<<d));
     }
-    internal Solver(int[] board,int strategy=0){
+    internal string Reason;
+    internal Solver(int[] board,Tactic plan,List<int> pool=null){
         int open=0,cases=0,forbidden=0;
         var amber=new List<int>();
         for(int i=0;i<30;i++){
@@ -32,7 +33,7 @@ sealed class Solver {
             else forbidden|=Around[i];
         }
         int[,] outcomes=new int[30,4];
-        foreach(int m in Layouts){
+        foreach(int m in pool??Layouts){
             if((m&open)!=cases||(m&forbidden)!=0)continue;
             bool valid=true;
             foreach(int mask in amber)if((m&mask)==0){valid=false;break;}
@@ -44,19 +45,44 @@ sealed class Solver {
                 outcomes[i,hit*2+((m&Around[i])==0?0:1)]++;
             }
         }
+        
+        if(Total==0||Found==4)return;
+        var order=Stars.Concat(Enumerable.Range(0,30)).Distinct().Where(i=>board[i]==0).ToArray();
+        int sure=-1;
+        foreach(int i in order)if(Hits[i]==Total){sure=i;break;}
+        if(plan.Sure&&sure>=0){Best=sure;Reason="Кейс во всех вариантах";return;}
+
+        // A revealed case can already account for an orange border.
+        int nearby=0;
+        for(int j=0;j<30;j++)if(board[j]>0&&board[j]%2==0&&(Around[j]&cases)==0)nearby|=Around[j];
+        if(plan.Immediate && nearby!=0){
+            Best=order.Where(i=>(nearby&(1<<i))!=0 && Hits[i]>0).OrderByDescending(i=>Hits[i]).DefaultIfEmpty(-1).First();
+            if(Best>=0){
+                int clue=Enumerable.Range(0,30).First(j=>board[j]>0&&board[j]%2==0&&(Around[j]&cases)==0&&(Around[j]&(1<<Best))!=0);
+                Reason="Поиск рядом с "+Name(clue);return;
+            }
+        }
+        for(int p=0;p<plan.Stages.Count;p++){
+            var stage=plan.Stages[p];
+            for(int j=0;j<stage.Count;j++){
+                int i=stage[j];
+                if(board[i]!=0)continue;
+                // A zero-chance cell can still reveal useful information.
+                if(plan.Skip&&Hits[i]==0&&(outcomes[i,0]==Total||outcomes[i,1]==Total))continue;
+                Best=i;Reason="Этап "+(p+1)+"  ·  ход "+(j+1)+" из "+stage.Count;return;
+            }
+        }
         double maximum=-1;
-        foreach(int i in Stars.Concat(Enumerable.Range(0,30))){
-            if(board[i]!=0||Total==0||Found>=4)continue;
-            if(strategy==2 && Stars.Contains(i)){Best=i;break;}
+        foreach(int i in order){
             if(Hits[i]==0)continue;
             double gain=1;
             for(int k=0;k<4;k++){
                 double p=(double)outcomes[i,k]/Total;
                 gain-=p*p;
             }
-            // Expected fraction of eliminated layouts breaks close choices.
-            double score=Hits[i]==Total?2:(double)Hits[i]/Total+(strategy==0?.18*gain:0);
+            double score=Hits[i]==Total?2:(double)Hits[i]/Total+(plan.Probability?0:.18*gain);
             if(score>maximum+1e-9){maximum=score;Best=i;}
         }
+        Reason=Best==sure?"Кейс во всех вариантах":plan.Probability?"Максимальный шанс":"Умный выбор";
     }
 }

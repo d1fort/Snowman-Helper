@@ -26,7 +26,8 @@ static class Tests{
                                 var cache=new Vision(crop).Read(new Rectangle(Point.Empty,crop.Size));
                                 if(cache==null||!cache.SequenceEqual(data))log.WriteLine("FAIL cached");
                             }
-                            var s=new Solver(data);
+                            var s=new Solver(data,Library.Defaults()[0]);
+                            if((f==1&&(s.Total!=27405||s.Best!=12))||(f==2&&(s.Total!=2||s.Best!=27)))throw new Exception("scan mismatch");
                             log.WriteLine(string.Join("",data)+" "+s.Total+" "+s.Best);
                             if(width==0)using(var ui=new Helper())using(var shot=new Bitmap(ui.Width,ui.Height)){
                                 ui.ShowBoard(data);ui.DrawToBitmap(shot,ui.ClientRectangle);
@@ -39,25 +40,63 @@ static class Tests{
                     using(var g=Graphics.FromImage(blank))g.Clear(Color.DarkBlue);
                     if(!new Vision(blank).Find().IsEmpty)throw new Exception("blue background");
                 }
-                var rnd=new Random(39);
-                int[] moves=new int[3];
-                for(int t=0;t<300;t++){
-                    int m=0;for(int i=0;i<4;){int bit=1<<rnd.Next(30);if((bit&m)==0){m|=bit;i++;}}
-                    for(int strategy=0;strategy<3;strategy++){
-                        int[] b=new int[30];int found=0;
-                        while(found<4){
-                            var s=new Solver(b,strategy);
-                            int k=s.Best;
-                            if(k<0||b[k]!=0)throw new Exception("invalid move");
-                            int hit=(m>>k)&1;
-                            b[k]=1+2*hit+((m&Solver.Around[k])==0?0:1);
-                            moves[strategy]++;found+=hit;
-                        }
-                    }
+                
+                var lib=new Library();var plan=lib.Current();
+                var board=new int[30];
+                foreach(int k in new[]{12,1,9,17,20,28}){
+                    var s=new Solver(board,plan);
+                    if(s.Best!=k)throw new Exception("order "+s.Best);
+                    board[k]=1;
                 }
-                log.WriteLine("300 games: "+string.Join(", ",moves.Select(n=>n/300.0)));
+                var end=new Solver(board,plan);
+                if(end.Total!=1||end.Hits[end.Best]!=1)throw new Exception("corners");
+                board=new int[30];board[12]=2;
+                if((Solver.Around[12]&(1<<new Solver(board,plan).Best))==0)throw new Exception("clue");
+                if(new Solver(board,lib.All()[1]).Best!=1)throw new Exception("strict");
+                var custom=plan.Copy();custom.Stages.Clear();
+                custom.Title="Тест";custom.Stages.Add(new System.Collections.Generic.List<int>{12});
+                custom.Stages.Add(new System.Collections.Generic.List<int>{28});
+                string temp=Path.Combine(Environment.CurrentDirectory,Guid.NewGuid()+".json");
+                Library.Write(temp,custom);var copy=Library.Read<Tactic>(temp);var saved=new Library();saved.Custom.Add(copy);saved.Active=copy.Title;
+                Library.Write(temp,saved);
+                if(Library.Read<Library>(temp).Current().Title!=copy.Title)throw new Exception("selection");
+                File.Delete(temp);
+                copy.Validate();board[12]=1;
+                if(new Solver(board,copy).Best!=28)throw new Exception("multi");
+                log.WriteLine("Order, corners, immediate, strict, JSON, stages PASS");
+                using(var ui=new Editor(lib))using(var shot=new Bitmap(ui.ClientSize.Width,ui.ClientSize.Height)){
+                    using(var g=Graphics.FromImage(shot)){g.Clear(ui.BackColor);
+                    foreach(System.Windows.Forms.Control c in ui.Controls)using(var pic=new Bitmap(c.Width,c.Height)){
+                        c.DrawToBitmap(pic,c.ClientRectangle);
+                        var combo=c as System.Windows.Forms.ComboBox;
+                        if(combo!=null)using(var p=Graphics.FromImage(pic))Editor.DrawChoice(combo,p,new Rectangle(0,0,c.Width-17,c.Height),combo.SelectedIndex,false);
+                        g.DrawImageUnscaled(pic,c.Location);
+                    }}
+                    shot.Save("editor.png",System.Drawing.Imaging.ImageFormat.Png);
+                }
+                foreach(var tactic in lib.All()){
+                    var sw=Stopwatch.StartNew();
+                    var h=Simulation.Run(tactic,10000,System.Threading.CancellationToken.None);
+                    if(h.Sum()!=10000)throw new Exception("bad count");
+                    var rng=new Random(39);
+                    var simple=new int[31];
+                    for(int trial=0;trial<12;trial++){
+                        var b=new int[30];int steps=0,m=Solver.Layouts[rng.Next(Solver.Layouts.Count)];
+                        while(b.Count(x=>x>=3)<4){
+                            int k=new Solver(b,tactic).Best;
+                            if(k<0||b[k]!=0)throw new Exception("move");
+                            b[k]=1+2*((m>>k)&1)+((m&Solver.Around[k])==0?0:1);steps++;
+                        }
+                        simple[steps]++;
+                    }
+                    if(!Simulation.Run(tactic,12,System.Threading.CancellationToken.None).SequenceEqual(simple))throw new Exception("simulation mismatch");
+                    log.WriteLine(tactic.Title+" "+h.Select((v,i)=>v*i).Sum()/10000.0+" "+sw.ElapsedMilliseconds+" ms");
+                }
             }catch(Exception ex){log.WriteLine(ex);}
         }
     }
 }
+
+
+
 
