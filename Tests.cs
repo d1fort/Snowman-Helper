@@ -74,6 +74,25 @@ static class Tests{
                     }}
                     shot.Save("editor.png",System.Drawing.Imaging.ImageFormat.Png);
                 }
+                var token=System.Threading.CancellationToken.None;
+                var pool=saved.All();
+                var same=pool[2].Copy();same.Title="Копия";pool.Add(same);
+                var tied=Standing.Calculate(pool,300,token,null);
+                if(tied.Count!=6||tied.First(x=>x.Name==same.Title).Rank!=tied.First(x=>x.Name==pool[2].Title).Rank)
+                    throw new Exception("tie ranking");
+                var ranks=Standing.Calculate(saved.All(),Solver.Layouts.Count,token,null);
+                if(ranks.Count!=5||!ranks.Any(r=>r.Name=="Тест")||ranks.First().Rank!=1||
+                   !ranks.SequenceEqual(ranks.OrderBy(r=>r.Moves))||ranks.Any(r=>Math.Abs(r.Normal*10-r.Turbo)>0.00001))
+                    throw new Exception("ranking");
+                foreach(var r in ranks)log.WriteLine(r.Rank+" "+r.Name+" "+r.Normal+" "+r.Turbo);
+                var defaults=Standing.Calculate(lib.All(),Solver.Layouts.Count,token,null);
+                if(!defaults.Select(r=>r.Moves).SequenceEqual(ranks.Where(r=>r.Name!="Тест").Select(r=>r.Moves)))throw new Exception("unstable results");
+                using(var view=new Comparison(lib.All(),Solver.Layouts.Count))using(var shot=new Bitmap(view.ClientSize.Width,view.ClientSize.Height)){
+                    view.Display(defaults);
+                    using(var g=Graphics.FromImage(shot))view.Render(g);
+                    shot.Save("comparison.png",System.Drawing.Imaging.ImageFormat.Png);
+                }
+                log.WriteLine("Full comparison, costs, custom, tie PASS");
                 foreach(var tactic in lib.All()){
                     var sw=Stopwatch.StartNew();
                     var h=Simulation.Run(tactic,10000,System.Threading.CancellationToken.None);
@@ -96,6 +115,8 @@ static class Tests{
         }
     }
 }
+
+
 
 
 

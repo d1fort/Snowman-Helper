@@ -18,7 +18,7 @@ sealed class Editor:Form {
     Tactic draft,original;
     bool loading;
     CancellationTokenSource running;
-    Button simulate,save,remove;
+    Button simulate,compare,save,remove;
     T Put<T>(T c,int x,int y,int w,int h,string text="") where T:Control {
         c.SetBounds(x,y,w,h);c.Text=text;c.ForeColor=ForeColor;
         c.BackColor=c is Label||c is CheckBox?BackColor:panel;
@@ -80,10 +80,12 @@ sealed class Editor:Form {
         Put(skip,340,149,345,27,"Пропускать ходы без новой информации");
         Put(prob,340,179,345,27,"После этапов выбирать по вероятности");
         Put(new Label(),340,212,340,49,"Сними первые три галочки для строгого порядка. Без последней работает умный выбор.");
-        Put(new Label(),340,278,335,25,"Симуляция текущей тактики").ForeColor=mint;
-        Combo(count,340,311,110);count.Items.AddRange(new object[]{300,1000,10000});count.SelectedIndex=1;
-        simulate=ActionAt("Проверить",460,308,218,Simulate);
-        Put(report,340,353,338,106,"Для сравнения тактик выбери одинаковое число партий. Набор раскладок повторяется.");
+        Put(new Label(),340,269,335,25,"Симулятор   /   число партий").ForeColor=mint;
+        Combo(count,340,301,112);count.Items.AddRange(new object[]{300,1000,10000,"Все 27 405"});count.SelectedIndex=3;
+        simulate=ActionAt("Проверить",460,298,101,Simulate);
+        compare=ActionAt("Сравнить все",569,298,109,Compare);
+        compare.BackColor=Color.FromArgb(39,67,93);compare.ForeColor=mint;
+        Put(report,340,345,338,107,"«Проверить» — результат одной схемы.\n«Сравнить все» — рейтинг встроенных и своих тактик на одних и тех же полях.");
         Put(new Label(),340,457,335,43,"Встроенные схемы сохраняются как копии.\nПри смене схемы черновик сбрасывается.").ForeColor=amber;
         save=ActionAt("Сохранить и выбрать",340,508,338,Save);
         save.BackColor=mint;save.ForeColor=BackColor;
@@ -136,10 +138,11 @@ sealed class Editor:Form {
         cover.Text="Охват "+Bits(covered)+"/30     Пересечения "+Bits(overlap);
     }
     static int Bits(int m){int n=0;while(m!=0){m&=m-1;n++;}return n;}
-    Tactic ReadDraft(){
+    Tactic ReadDraft(bool allowUnnamed=false){
         var d=draft.Copy();d.Title=title.Text.Trim();d.Immediate=immediate.Checked;d.Sure=sure.Checked;
         d.Skip=skip.Checked;d.Probability=prob.Checked;
         d.Stages.RemoveAll(s=>s.Count==0);if(d.Stages.Count==0)d.Stages.Add(new List<int>());
+        if(allowUnnamed&&d.Title.Length==0)d.Title="Без названия";
         d.Validate();return d;
     }
     void Save(){
@@ -173,19 +176,32 @@ sealed class Editor:Form {
             if(f.ShowDialog(this)==DialogResult.OK)Library.Write(f.FileName,d);
         }
     }
+    int SampleSize(){return count.SelectedItem is int?(int)count.SelectedItem:Solver.Layouts.Count;}
+    void Compare(){
+        var plans=lib.All();
+        var current=ReadDraft(true);
+        var json=new System.Web.Script.Serialization.JavaScriptSerializer();
+        if(original==null||json.Serialize(original)!=json.Serialize(current)){
+            current.Title="Черновик · "+current.Title;
+            plans.Add(current);
+        }
+        using(var view=new Comparison(plans,SampleSize()))view.ShowDialog(this);
+    }
     async void Simulate(){
         if(running!=null){running.Cancel();return;}
         try{
-            var d=ReadDraft();int n=(int)count.SelectedItem;
+            var d=ReadDraft();int n=SampleSize();compare.Enabled=count.Enabled=false;
             running=new CancellationTokenSource();var token=running.Token;
             simulate.Text="Остановить";report.Text="Считаю "+n+" партий…";
             var hist=await Task.Run(()=>Simulation.Run(d,n,token));
             if(IsDisposed)return;
             double mean=hist.Select((v,i)=>v*i).Sum()/(double)n;
-            report.Text=string.Format("{0}  ·  {1} партий\nСреднее число ходов   {2:F2}\nДиапазон   {3} – {4} ходов\nРасход угольков в Турбовике   {5:F1}",d.Title,n,mean,Array.FindIndex(hist,v=>v>0),Array.FindLastIndex(hist,v=>v>0),10*mean);
+            report.Text=string.Format("{0}  ·  {1} партий\nСнеговик   {2:F2} угольков в среднем\nДиапазон   {3} – {4} ходов\nТурбовик   {5:F2} угольков в среднем",d.Title,n,mean,Array.FindIndex(hist,v=>v>0),Array.FindLastIndex(hist,v=>v>0),10*mean);
         }catch(OperationCanceledException){if(!IsDisposed)report.Text="Остановлено";}
         catch(Exception ex){if(!IsDisposed)report.Text=ex.Message;}
-        finally{if(running!=null)running.Dispose();running=null;if(!IsDisposed)simulate.Text="Проверить";}
+        finally{if(running!=null)running.Dispose();running=null;if(!IsDisposed){compare.Enabled=count.Enabled=true;simulate.Text="Проверить";}}
     }
 }
+
+
 

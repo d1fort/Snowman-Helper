@@ -70,7 +70,7 @@ public sealed class Library {
 static class Simulation {
     internal static int[] Run(Tactic tactic,int n,CancellationToken token){
         var rng=new Random(39);
-        var games=Enumerable.Range(0,n).Select(i=>Solver.Layouts[rng.Next(Solver.Layouts.Count)]).ToList();
+        var games=n==Solver.Layouts.Count?Solver.Layouts:Enumerable.Range(0,n).Select(i=>Solver.Layouts[rng.Next(Solver.Layouts.Count)]).ToList();
         var hist=new int[31];
         Play(tactic,new int[30],games,Solver.Layouts,0,hist,token);
         return hist;
@@ -91,4 +91,5 @@ static class Simulation {
         }
     }
 }
+
 
