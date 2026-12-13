@@ -54,12 +54,14 @@ class Vision {
   }
   return best;
  }
+ public int Mode,Sensitivity=1;
  public int[] Read(Rectangle box){
+  Mode=0;int turbo=0,normal=0;
   if(box.Left<0||box.Top<0||box.Right>w||box.Bottom>h||box.Width<270||box.Height<220)return null;
   double dx=box.Width/782.0,dy=box.Height/650.0;
   int[] s=new int[30];
   for(int i=0;i<30;i++){
-   int blue=0,gold=0,brown=0,tag=0,frame=0,red=0,inner=0,rim=0,baseBlue=0;
+   int violet=0,light=0,blue=0,gold=0,brown=0,tag=0,frame=0,red=0,inner=0,rim=0,baseBlue=0;
    int left=box.Left+(int)Math.Round(i%6*132*dx),top=box.Top+(int)Math.Round(i/6*132*dy);
    for(int y=0;y<122;y++){
     int yy=top+(int)(y*dy);
@@ -69,6 +71,10 @@ class Vision {
      int xx=left+(int)(x*dx);
      if(xx>=w||yy>=h)continue;
      int k=(yy*w+xx)*4,b=rgb[k],g=rgb[k+1],r=rgb[k+2];
+     if(d>=2&&d<=4){
+      if(b-r>65&&b-g>60&&r<70)violet++;
+      if(b-r>24&&b-r<59&&r>=51)light++;
+     }
      if(d>=4&&d<=9)rim+=b;
      if(d>=13&&d<=18)baseBlue+=b;
      if(d>=5&&d<=8&&b>96&&b>r+19&&b>g+14)inner++;
@@ -84,12 +90,15 @@ class Vision {
      if(y>=94&&y<=114&&x>86&&x<=115&&r>180&&g>180&&b>180)tag++;
     }
    }
-   if(blue>2420&&tag<100){if(rim/2616.0-baseBlue/2184.0<4||inner<65||gold>60||red>60)return null;continue;}
-   if(tag<55||gold<35&&frame<55)return null;
+   if(blue>(Sensitivity==0?2670:Sensitivity==2?2060:2420)&&tag<100){if(rim/2616.0-baseBlue/2184.0<4||inner<65||gold>60||red>60)return null;
+    if(violet>650)turbo++;else if(light>650)normal++;continue;}
+   if(tag<(Sensitivity==0?74:Sensitivity==2?40:55)||gold<35&&frame<55)return null;
    s[i]=(brown>1250?3:1)+(gold>=35?1:0);
   }
+  Mode=turbo>=3&&turbo>normal*3?2:normal>=3&&normal>turbo*3?1:0;
   return s;
  }
 }
+
 
 

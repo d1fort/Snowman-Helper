@@ -11,6 +11,16 @@ public sealed class Tactic {
     public bool Immediate {get;set;}
     public bool Sure {get;set;}
     public bool Skip {get;set;}
+    public bool Deep {get;set;}
+    public int Weight {get;set;}
+    public string Folder {get;set;}
+    public string Author {get;set;}
+    public string Notes {get;set;}
+    public bool Favorite {get;set;}
+    public int Policy {get;set;}
+    public int Threshold {get;set;}
+    public int JumpCases {get;set;}
+    public int JumpStage {get;set;}
     public bool Probability {get;set;}
     public Tactic(){
         Stages=new List<List<int>>{new List<int>()};
@@ -22,14 +32,17 @@ public sealed class Tactic {
         return t;
     }
     internal void Validate(){
-        if(string.IsNullOrWhiteSpace(Title)||Title.Length>24||Title.Any(char.IsControl)
+        if(Policy<0||Policy>3||Threshold<0||Threshold>100||JumpCases<0||JumpCases>3||JumpStage<0||JumpStage>30||
+           (Folder??"").Length>25||(Author??"").Length>32||(Notes??"").Length>240)
+            throw new Exception("Проверь правила и описание.");
+        if(Weight<0||Weight>150||string.IsNullOrWhiteSpace(Title)||Title.Length>24||Title.Any(char.IsControl)
           || Stages==null||Stages.Count<1||Stages.Count>30||Stages.Any(s=>s==null||s.Count>30))
             throw new Exception("Проверь название (1–24 символа) и этапы.");
         var a=Stages.SelectMany(s=>s).ToArray();
         if(a.Any(i=>i<0||i>=30)||a.Distinct().Count()!=a.Length)
             throw new Exception("Клетки вне поля или повторяются.");
     }
-    public override string ToString(){return Title;}
+    public override string ToString(){return (Favorite?"★ ":"")+(string.IsNullOrWhiteSpace(Folder)?"":Folder+" / ")+Title;}
 }
 public sealed class Library {
     public List<Tactic> Custom {get;set;}
@@ -39,7 +52,10 @@ public sealed class Library {
         var classic=new Tactic{Title="Схема · A3 → B1"};
         classic.Stages[0].AddRange(new[]{12,1,9,17,20,28});
         var strict=classic.Copy();strict.Title="Сначала 6 точек";strict.Sure=strict.Immediate=strict.Skip=false;
-        return new[]{classic,strict,new Tactic{Title="Умная",Immediate=false},new Tactic{Title="По вероятности",Immediate=false,Probability=true}};
+        return new[]{classic,strict,new Tactic{Title="Умная",Immediate=false},new Tactic{Title="По вероятности",Immediate=false,Probability=true},new Tactic{Title="Умная 2.0",Immediate=false,Deep=true,Weight=145},
+            new Tactic{Title="Экономная",Immediate=false,Policy=1,Weight=150,Deep=true},
+            new Tactic{Title="Агрессивная",Immediate=false,Policy=2,Weight=12},
+            new Tactic{Title="Сбалансированная",Immediate=false,Policy=3,Weight=100,Deep=true}};
     }
     public Library(){Custom=new List<Tactic>();Active=Defaults()[0].Title;}
     internal List<Tactic> All(){return Defaults().Concat(Custom).ToList();}
@@ -57,6 +73,12 @@ public sealed class Library {
     internal static Library Load(){
         if(!File.Exists(PathName))return new Library();
         var lib=Read<Library>(PathName);
+        foreach(var t in lib.Custom){
+            if(!Defaults().Any(d=>string.Equals(d.Title,t.Title,StringComparison.OrdinalIgnoreCase)))continue;
+            string old=t.Title;int k=0;
+            do{t.Title=old.Substring(0,Math.Min(old.Length,18))+" "+(++k);}while(lib.Custom.Any(d=>d!=t&&string.Equals(d.Title,t.Title,StringComparison.OrdinalIgnoreCase)));
+            if(lib.Active==old)lib.Active=t.Title;
+        }
         foreach(var t in lib.Custom)t.Validate();
         if(lib.All().Select(t=>t.Title).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=lib.All().Count)
             throw new Exception("Совпадают имена тактик.");
@@ -91,5 +113,8 @@ static class Simulation {
         }
     }
 }
+
+
+
 
 

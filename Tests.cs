@@ -21,7 +21,7 @@ static class Tests{
                             var sw=Stopwatch.StartNew();
                             var v=new Vision(b);var box=v.Find();var data=v.Read(box);
                             log.WriteLine(f+" "+width+" "+box+" "+sw.ElapsedMilliseconds+" ms "+((f==3?data==null:data!=null&&string.Join("",data)==expected)?"PASS":"FAIL"));
-                            if(data==null)continue;
+                            if(data==null)continue;if(v.Mode!=f)throw new Exception("mode "+v.Mode+" expected "+f);
                             using(var crop=b.Clone(box,System.Drawing.Imaging.PixelFormat.Format32bppArgb)){
                                 var cache=new Vision(crop).Read(new Rectangle(Point.Empty,crop.Size));
                                 if(cache==null||!cache.SequenceEqual(data))log.WriteLine("FAIL cached");
@@ -29,6 +29,12 @@ static class Tests{
                             var s=new Solver(data,Library.Defaults()[0]);
                             if((f==1&&(s.Total!=27405||s.Best!=12))||(f==2&&(s.Total!=2||s.Best!=27)))throw new Exception("scan mismatch");
                             log.WriteLine(string.Join("",data)+" "+s.Total+" "+s.Best);
+                            if(width==0){
+                                foreach(int level in new[]{0,2}){
+                                    var alt=new Vision(b){Sensitivity=level};var check=alt.Read(box);
+                                    if(check==null||!check.SequenceEqual(data))throw new Exception("sensitivity "+level);
+                                }
+                            }
                             if(width==0)using(var ui=new Helper())using(var shot=new Bitmap(ui.Width,ui.Height)){
                                 ui.ShowBoard(data);ui.DrawToBitmap(shot,ui.ClientRectangle);
                                 shot.Save("preview"+f+".png",System.Drawing.Imaging.ImageFormat.Png);
@@ -75,13 +81,26 @@ static class Tests{
                     shot.Save("editor.png",System.Drawing.Imaging.ImageFormat.Png);
                 }
                 var token=System.Threading.CancellationToken.None;
+                int[] fixedCost=new int[31];fixedCost[5]=1;
+                var example=Coal.Estimate(fixedCost,149,10,3);
+                if(example[0]!=2||example[3]!=0||example[4]!=150)throw new Exception("budget");
+                fixedCost[4]=1;var two=Coal.Estimate(fixedCost,90,10,2);
+                if(two[3]!=.75||two[4]!=100||two[0]!=1.75)throw new Exception("probability");
+                var shared=Editor.Unpack(Editor.Pack(custom));
+                Editor.Transform(shared,i=>29-i);Editor.Transform(shared,i=>29-i);
+                if(!shared.Stages[1].SequenceEqual(custom.Stages[1]))throw new Exception("code");
+                var jump=shared.Copy();jump.JumpCases=1;jump.JumpStage=2;
+                var start=new int[30];start[0]=3;
+                if(new Solver(start,jump).Best!=28)throw new Exception("jump");
+                if(Coal.Replay(15,plan)<4)throw new Exception("replay");
+                log.WriteLine("Coal, odds, replay, rules, code PASS");
                 var pool=saved.All();
                 var same=pool[2].Copy();same.Title="Копия";pool.Add(same);
                 var tied=Standing.Calculate(pool,300,token,null);
-                if(tied.Count!=6||tied.First(x=>x.Name==same.Title).Rank!=tied.First(x=>x.Name==pool[2].Title).Rank)
+                if(tied.Count!=pool.Count||tied.First(x=>x.Name==same.Title).Rank!=tied.First(x=>x.Name==pool[2].Title).Rank)
                     throw new Exception("tie ranking");
                 var ranks=Standing.Calculate(saved.All(),Solver.Layouts.Count,token,null);
-                if(ranks.Count!=5||!ranks.Any(r=>r.Name=="Тест")||ranks.First().Rank!=1||
+                if(ranks.Count!=saved.All().Count||!ranks.Any(r=>r.Name=="Тест")||ranks.First().Rank!=1||
                    !ranks.SequenceEqual(ranks.OrderBy(r=>r.Moves))||ranks.Any(r=>Math.Abs(r.Normal*10-r.Turbo)>0.00001))
                     throw new Exception("ranking");
                 foreach(var r in ranks)log.WriteLine(r.Rank+" "+r.Name+" "+r.Normal+" "+r.Turbo);
@@ -93,6 +112,47 @@ static class Tests{
                     shot.Save("comparison.png",System.Drawing.Imaging.ImageFormat.Png);
                 }
                 log.WriteLine("Full comparison, costs, custom, tie PASS");
+                string folder=Path.Combine(Environment.CurrentDirectory,"test-"+Guid.NewGuid().ToString("N"));
+                var o=new Options{Heat=true,Scale=125};Library.Write(temp,o);
+                if(!Library.Read<Options>(temp).Heat)throw new Exception("options");
+                File.Delete(temp);
+                using(var icon=System.Drawing.Icon.ExtractAssociatedIcon(System.Windows.Forms.Application.ExecutablePath)){if(icon==null)throw new Exception("icon");}
+                var journal=new Journal(folder);
+                int[] field=new int[30];int[] targets={0,5,24,29};
+                field[0]=3;journal.Observe(field,1,plan,0);
+                if(journal.Items.Count!=0)throw new Exception("normal saved");
+                foreach(int k in targets){
+                    field[k]=3;
+                    journal.Observe(field,2,plan,k);
+                    journal.Observe(field,2,plan,k);
+                }
+                journal=new Journal(folder);
+                if(journal.Items.Count!=1||journal.Current.Steps.Count!=4||!journal.Current.Complete||journal.Current.Moves!=4)throw new Exception("history");
+                journal.Observe(new int[30],2,plan,-1);
+                field[29]=0;journal.Observe(field,2,plan,-1);
+                for(int i=0;i<30;i++)field[i]=targets.Contains(i)?3:1;
+                journal.Observe(field,0,plan,29);
+                journal.Observe(field,0,plan,29);
+                if(journal.Current.Complete||!journal.Current.Estimated||journal.Current.Moves!=4||journal.Items.Count!=2)throw new Exception("flood");
+                using(var ui=new Dashboard(journal,lib))using(var shot=new Bitmap(ui.ClientSize.Width,ui.ClientSize.Height)){
+                    using(var g=Graphics.FromImage(shot)){g.Clear(ui.BackColor);
+                        foreach(System.Windows.Forms.Control c in ui.Controls){
+                            if(c is System.Windows.Forms.Panel && c!=ui.Controls.OfType<System.Windows.Forms.Panel>().First())continue;
+                            using(var pic=new Bitmap(c.Width,c.Height)){c.DrawToBitmap(pic,c.ClientRectangle);g.DrawImageUnscaled(pic,c.Location);}
+                            if(c is System.Windows.Forms.Panel)foreach(System.Windows.Forms.Control child in c.Controls)using(var pic=new Bitmap(child.Width,child.Height)){
+                                child.DrawToBitmap(pic,child.ClientRectangle);g.DrawImageUnscaled(pic,c.Left+child.Left,c.Top+child.Top);
+                            }
+                        }
+                    }
+                    shot.Save("stats-test.png",System.Drawing.Imaging.ImageFormat.Png);ui.TestViews();
+                }
+                if(!Dashboard.Describe(journal.Items.Where(x=>x.Complete).ToArray()).Contains("40"))throw new Exception("stats");
+                journal.Archive();
+                if(journal.Items.Count!=0||Directory.Exists(folder))throw new Exception("archive");
+                log.WriteLine("Turbo journal, duplicate, reload, auto reveal PASS");
+                var plans=lib.All();var optimized=SearchPlans.Run(plans,24,token,null);
+                if(optimized.Count!=lib.All().Count+24||optimized.First().Moves>defaults.First().Moves)throw new Exception("optimizer");
+                log.WriteLine("Optimizer PASS "+optimized.First().Name+" "+optimized.First().Turbo);
                 foreach(var tactic in lib.All()){
                     var sw=Stopwatch.StartNew();
                     var h=Simulation.Run(tactic,10000,System.Threading.CancellationToken.None);
@@ -115,6 +175,8 @@ static class Tests{
         }
     }
 }
+
+
 
 
 

@@ -7,7 +7,7 @@ using System.Windows.Forms;
 using System.Threading;
 using System.Threading.Tasks;
 
-sealed class Editor:Form {
+sealed partial class Editor:Form {
     readonly Library lib;
     readonly ComboBox list=new ComboBox(),phase=new ComboBox(),count=new ComboBox();
     readonly TextBox title=new TextBox();
@@ -45,7 +45,7 @@ sealed class Editor:Form {
         AutoScaleMode=AutoScaleMode.None;Font=new Font("Segoe UI",10);
         BackColor=Color.FromArgb(16,26,43);ForeColor=Color.AliceBlue;
         FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=MinimizeBox=false;
-        StartPosition=FormStartPosition.CenterScreen;ClientSize=new Size(696,565);
+        StartPosition=FormStartPosition.CenterScreen;ClientSize=new Size(696,612);BuildStudio();
         Combo(list,18,18,294);
         ActionAt("Новая",322,15,78,()=>LoadDraft(new Tactic{Title=Unique("Моя тактика")},null));
         ActionAt("Копия",406,15,79,()=>{var d=ReadDraft();d.Title=Unique(d.Title);LoadDraft(d,null);});
@@ -55,12 +55,12 @@ sealed class Editor:Form {
         Combo(phase,18,102,166);
         ActionAt("+ Этап",190,99,78,()=>{
             if(draft.Stages.Count==30||draft.Stages.Last().Count==0)return;
-            draft.Stages.Add(new List<int>());Stages(draft.Stages.Count-1);
+            Remember();draft.Stages.Add(new List<int>());Stages(draft.Stages.Count-1);
         });
         ActionAt("−",274,99,38,()=>{
             int p=phase.SelectedIndex;
             if(draft.Stages[p].Count>0&&MessageBox.Show(this,"Убрать клетки этапа из черновика?","Этап",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
-            draft.Stages.RemoveAt(p);if(draft.Stages.Count==0)draft.Stages.Add(new List<int>());
+            Remember();draft.Stages.RemoveAt(p);if(draft.Stages.Count==0)Remember();draft.Stages.Add(new List<int>());
             Stages(Math.Max(0,p-1));
         });
         for(int i=0;i<30;i++){
@@ -68,11 +68,11 @@ sealed class Editor:Form {
             if(i<6)Put(new Label(),x,135,40,25,Solver.Name(i)[0].ToString()).TextAlign=ContentAlignment.MiddleCenter;
             if(i%6==0)Put(new Label(),15,y,22,37,(1+i/6).ToString()).TextAlign=ContentAlignment.MiddleCenter;
             var c=cells[i]=ActionAt("",x,y,40,()=>Edit(n,true));c.Height=37;
-            c.MouseUp+=(o,e)=>{if(e.Button==MouseButtons.Right)Edit(n,false);};
+            HookDrag(c,n);c.MouseUp+=(o,e)=>{if(e.Button==MouseButtons.Right)Edit(n,false);};
         }
         Put(cover,18,383,304,28).ForeColor=mint;
-        Put(new Label(),18,415,297,85,"ЛКМ добавляет ход, ПКМ убирает.\nБирюзовый — текущий этап.\nЗолотой — другой этап.\nСиний — зона проверки.");
-        ActionAt("Очистить этап",18,508,143,()=>{draft.Stages[phase.SelectedIndex].Clear();PaintGrid();});
+        Put(new Label(),18,415,297,85,"ЛКМ — добавить, ПКМ — убрать.\nБирюзовый — текущий этап.\nЗолотой — другой этап.\nПеретащи ход для замены.");
+        ActionAt("Очистить этап",18,508,143,()=>{Remember();draft.Stages[phase.SelectedIndex].Clear();PaintGrid();});
         remove=ActionAt("Удалить тактику",167,508,145,Delete);
         Put(new Label(),340,63,335,24,"Правила выбора хода").ForeColor=mint;
         Put(immediate,340,89,345,27,"Сразу искать кейс по оранжевой рамке");
@@ -102,12 +102,12 @@ sealed class Editor:Form {
     }
     static bool Same(string a,string b){return string.Equals(a,b,StringComparison.OrdinalIgnoreCase);}
     void RefreshList(){
-        loading=true;list.Items.Clear();list.Items.AddRange(lib.All().ToArray());loading=false;
-        list.SelectedIndex=Math.Max(0,lib.All().FindIndex(t=>t.Title==lib.Active));
+        loading=true;list.Items.Clear();list.Items.AddRange(lib.All().OrderByDescending(t=>t.Favorite).ThenBy(t=>t.Folder).ToArray());loading=false;
+        list.SelectedIndex=Math.Max(0,list.Items.Cast<Tactic>().ToList().FindIndex(t=>t.Title==lib.Active));
     }
     void LoadDraft(Tactic d,Tactic source){
         if(source==null)list.SelectedIndex=-1;
-        draft=d;original=source;title.Text=d.Title;
+        undo.Clear();draft=d;original=source;title.Text=d.Title;
         immediate.Checked=d.Immediate;sure.Checked=d.Sure;skip.Checked=d.Skip;prob.Checked=d.Probability;
         remove.Enabled=lib.Custom.Contains(source);Stages(0);
     }
@@ -117,7 +117,8 @@ sealed class Editor:Form {
         phase.SelectedIndex=selected;loading=false;PaintGrid();
     }
     void Edit(int n,bool add){
-        if(add){
+        if(moved){moved=false;return;}
+        Remember();if(add){
             if(!draft.Stages.Any(s=>s.Contains(n)))draft.Stages[phase.SelectedIndex].Add(n);
         }else draft.Stages[phase.SelectedIndex].Remove(n);
         PaintGrid();
@@ -202,6 +203,7 @@ sealed class Editor:Form {
         finally{if(running!=null)running.Dispose();running=null;if(!IsDisposed){compare.Enabled=count.Enabled=true;simulate.Text="Проверить";}}
     }
 }
+
 
 
 

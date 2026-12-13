@@ -32,13 +32,14 @@ sealed class Solver {
             if(board[i]%2==0)amber.Add(Around[i]);
             else forbidden|=Around[i];
         }
+        var remaining=new List<int>(10);
         int[,] outcomes=new int[30,4];
         foreach(int m in pool??Layouts){
             if((m&open)!=cases||(m&forbidden)!=0)continue;
             bool valid=true;
             foreach(int mask in amber)if((m&mask)==0){valid=false;break;}
             if(!valid)continue;
-            Total++;
+            Total++;if(Total<=9)remaining.Add(m);
             for(int i=0;i<30;i++)if(board[i]==0){
                 int hit=(m>>i)&1;
                 Hits[i]+=hit;
@@ -62,7 +63,12 @@ sealed class Solver {
                 Reason="Поиск рядом с "+Name(clue);return;
             }
         }
-        for(int p=0;p<plan.Stages.Count;p++){
+        if(plan.Threshold>0){
+            int top=order.OrderByDescending(i=>Hits[i]).First();
+            if(100*Hits[top]>=plan.Threshold*Total){Best=top;Reason="Шанс от "+plan.Threshold+"%";return;}
+        }
+        int firstStage=plan.JumpCases>0&&Found>=plan.JumpCases?(plan.JumpStage==0?plan.Stages.Count:plan.JumpStage-1):0;
+        for(int p=firstStage;p<plan.Stages.Count;p++){
             var stage=plan.Stages[p];
             for(int j=0;j<stage.Count;j++){
                 int i=stage[j];
@@ -72,17 +78,61 @@ sealed class Solver {
                 Best=i;Reason="Этап "+(p+1)+"  ·  ход "+(j+1)+" из "+stage.Count;return;
             }
         }
+        if(plan.Deep&&!plan.Probability&&Total>1&&Total<=9){
+            Best=Endgame.Choose(remaining,order);
+            Reason="Расчёт до конца";return;
+        }
         double maximum=-1;
         foreach(int i in order){
-            if(Hits[i]==0)continue;
+            if(Hits[i]==0&&(plan.Policy!=1||plan.Probability))continue;
             double gain=1;
             for(int k=0;k<4;k++){
                 double p=(double)outcomes[i,k]/Total;
                 gain-=p*p;
             }
-            double score=Hits[i]==Total?2:(double)Hits[i]/Total+(plan.Probability?0:.18*gain);
+            double score=Hits[i]==Total?2:(double)Hits[i]/Total+(plan.Probability?0:(plan.Weight==0?.18:plan.Weight/100.0)*gain);
+            if(!plan.Probability&&Hits[i]!=Total){
+                double worst=0,entropy=0;
+                for(int k=0;k<4;k++){
+                    double p=(double)outcomes[i,k]/Total;
+                    worst=Math.Max(worst,p);if(p>0)entropy-=p*Math.Log(p,2);
+                }
+                double hit=(double)Hits[i]/Total;
+                if(plan.Policy==1)score=hit+entropy*.5;
+                if(plan.Policy==2)score=hit+.000001*gain;
+                if(plan.Policy==3)score=hit+.65*gain+.35*(1-worst);
+            }
             if(score>maximum+1e-9){maximum=score;Best=i;}
         }
         Reason=Best==sure?"Кейс во всех вариантах":plan.Probability?"Максимальный шанс":"Умный выбор";
     }
 }
+
+// Every strategy must collect the same remaining cases. Minimize expected misses.
+// A subset is enough: previously tested cells never split that subset again.
+static class Endgame {
+    internal static int Choose(List<int> layouts,int[] order){
+        int n=layouts.Count, full=(1<<n)-1;
+        int[,] groups=new int[30,4];
+        foreach(int i in order)for(int j=0;j<n;j++){
+            int m=layouts[j],k=((m>>i)&1)*2+((m&Solver.Around[i])==0?0:1);
+            groups[i,k]|=1<<j;
+        }
+        int[] cost=new int[full+1],bits=new int[full+1];
+        int best=-1;
+        for(int set=1;set<=full;set++){
+            bits[set]=1+bits[set&(set-1)];
+            if(bits[set]==1)continue;
+            int min=9999;
+            foreach(int i in order){
+                int a=groups[i,0]&set,b=groups[i,1]&set,c=groups[i,2]&set,d=groups[i,3]&set;
+                if(a==set||b==set||c==set||d==set)continue;
+                int score=bits[a|b]+cost[a]+cost[b]+cost[c]+cost[d];
+                if(score<min){min=score;if(set==full)best=i;}
+            }
+            cost[set]=min;
+        }
+        return best;
+    }
+}
+
