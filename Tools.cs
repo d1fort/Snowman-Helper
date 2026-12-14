@@ -68,7 +68,7 @@ sealed partial class Dashboard {
         L(calc,"Режим",0,48,168,24);L(calc,"Угольки",180,48,145,24);
         L(calc,"Цель, карточек",332,48,144,24);L(calc,"Тактика",480,48,220,24);
         var mode=Pick(calc,0,75,168,new object[]{"Турбовик","Снеговик"},0);
-        var budget=Num(calc,180,75,139,0,1000000,10000);
+        var budget=Num(calc,180,75,139,0,1000000,balance??10000);
         var target=Num(calc,332,75,132,1,300,50);
         var choose=Pick(calc,480,75,230,library.All().ToArray(),library.All().FindIndex(x=>x.Title==library.Active));
         var report=L(calc,"Укажи запас угольков и цель. Результат учитывает только полностью закрытые карточки.",0,174,710,158);
@@ -124,8 +124,11 @@ sealed partial class Dashboard {
         L(settings,"Звуки",546,2,150,25).ForeColor=mint;
         string[] sounds={"Кейс 100%","Финал","Рекорд","Поле потеряно","Ошибка рамки"};
         for(int i=0;i<5;i++){int k=i;Toggle(settings,sounds[i],545,33+i*38,171,opt.Sounds[i],v=>opt.Sounds[k]=v);}
-        L(settings,"ПКМ по клетке — исправить распознавание. ПКМ по заголовку — быстрое меню. Двойной щелчок по значку в трее возвращает окно. «Найти поле» сбрасывает ручную область.",310,273,398,101);
-        L(settings,"Snowman Helper 2.0   ·   Discord d1fort     /     Настройки применяются при закрытии центра.",0,393,715,30).ForeColor=mint;
+        Toggle(settings,"Автопауза вне игры",310,271,380,opt.AutoPause,v=>opt.AutoPause=v);
+        Toggle(settings,"Топ-3 в панели вместо клеток",310,304,390,opt.PanelHints,v=>{opt.PanelHints=v;if(v)opt.Expanded=true;});
+        B(settings,"Мастер",310,344,120,()=>{opt.Guided=false;Close();});
+        B(settings,BackupError==""?"Резервные копии":"Ошибка копии",440,344,265,ManageCopies);
+        L(settings,"Snowman Helper 2.2   ·   Discord d1fort     /     Настройки применяются при закрытии центра.",0,393,715,30).ForeColor=mint;
     }
     void BuildAnalysis(){
         days=Pick(analysis,0,0,148,new object[]{"Всё время","Сегодня","7 дней","30 дней"},0);
@@ -138,10 +141,11 @@ sealed partial class Dashboard {
             summary.Text=Describe(sample);chart.Invalidate();
         };
         updateSample=refresh;days.SelectedIndexChanged+=delegate{refresh();};refresh();
-        B(analysis,"Выгрузить CSV",162,0,165,()=>ExportStats(sample));
+        B(analysis,"Отчёт и рекорды",155,0,176,Report);
+        B(analysis,"CSV",338,0,107,()=>ExportStats(sample));
         B(analysis,"Архивировать и сбросить",453,0,256,()=>{
-            if(journal.Items.Count==0||MessageBox.Show(this,"Перенести все записи Турбовика в архив и начать новый журнал? Архив останется на компьютере.","Сброс",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
-            journal.Archive();rounds.Items.Clear();info.Text="Журнал пуст";confirm.Enabled=false;
+            if(journal.Items.Count==0||MessageBox.Show(this,"Перенести все записи и сессии Турбовика в архив и начать новый журнал? Архив останется на компьютере.","Сброс",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+            journal.Archive();rounds.Items.Clear();info.Text="Журнал пуст";confirm.Enabled=review.Enabled=false;
             foreach(var c in grid)c.Text="";refresh();
         });
         L(analysis,"Ожидаемая частота — 13,33%. Прошлые поля не предсказывают новые. Время — сумма интервалов до двух минут между ходами с версии 2.0.",0,380,710,48);
@@ -152,8 +156,8 @@ sealed partial class Dashboard {
     internal void TestViews(){
         ShowInTaskbar=false;Opacity=0;Show();
         
-        foreach(var p in new[]{analysis,calc,settings}){
-            p.BringToFront();p.Update();
+        ShowReport(true);BuildSession();foreach(var p in new[]{analysis,calc,settings,session}){
+            Highlight(p==analysis?3:p==calc?4:p==settings?5:6);p.BringToFront();p.Update();
             using(var pic=new Bitmap(ClientSize.Width,ClientSize.Height)){
                 using(var g=Graphics.FromImage(pic)){
                     g.Clear(bg);
@@ -167,7 +171,7 @@ sealed partial class Dashboard {
                         }
                     }
                 }
-                pic.Save((p==analysis?"analytics":p==calc?"calc":"settings")+"-test.png",System.Drawing.Imaging.ImageFormat.Png);
+                pic.Save((p==analysis?"analytics":p==calc?"calc":p==session?"sessions":"settings")+"-test.png",System.Drawing.Imaging.ImageFormat.Png);
             }
         }
     }
@@ -185,7 +189,7 @@ sealed partial class Dashboard {
     }
     void DrawAnalytics(Graphics g){
         Helper.LabelAt(g,"Кейсы по клеткам",12,6,280,28,15,mint,true);
-        Helper.LabelAt(g,"Расход  ·  последние 30 партий",362,6,337,28,15,mint,true);
+        Helper.LabelAt(g,"Средний расход  ·  до 30 карт",362,6,337,28,15,mint,true);
         var a=sample;if(a.Length==0)return;
         for(int i=0;i<30;i++){
             double p=a.Count(r=>r.Last[i]>=3)/(double)a.Length;
@@ -196,11 +200,13 @@ sealed partial class Dashboard {
         }
         var series=a.Skip(Math.Max(0,a.Length-30)).ToArray();
         for(int i=0;i<series.Length;i++){
-            int h=series[i].Moves*6;
+            int h=series[i].Moves*5;
             using(var b=new SolidBrush(series[i].Moves<=a.Average(x=>x.Moves)?mint:Color.SandyBrown))
                 g.FillRectangle(b,365+11*i,224-h,8,h);
         }
-        Helper.LabelAt(g,"Выше среднего — оранжевый",364,230,335,25,13,Color.White);
+        var points=series.Select((r,i)=>new PointF(369+11*i,(float)(224-5*series.Take(i+1).Average(y=>y.Moves)))).ToArray();
+        if(points.Length>1)using(var pen=new Pen(Color.White,2))g.DrawLines(pen,points);
+        Helper.LabelAt(g,"Белая линия — среднее с начала графика",364,230,335,25,13,Color.White);
     }
     static string Quoted(string text){return "\""+(" "+text).Replace("\"","\"\"").Replace("\n"," ").Replace("\r"," ")+"\"";}
     void ExportStats(Round[] source){

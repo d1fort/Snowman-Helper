@@ -30,6 +30,7 @@ class Vision {
   score/=Math.Pow(p,0.57);
   return best;
  }
+ public Rectangle Candidate;public int Partial;
  public Rectangle Find(){
   int[] x=new int[w],y=new int[h];
   for(int j=1;j<h;j++)for(int i=1;i<w;i++){
@@ -49,19 +50,20 @@ class Vision {
    if(sx*sy<=max)continue;
    var box=new Rectangle(l,t,(int)Math.Round(p*5.92424),(int)Math.Round(p*4.92424));
    if(box.Right>w||box.Bottom>h)continue;
-   if(Read(box)==null)continue;
+   var data=Read(box);if(Checked>Partial){Partial=Checked;Candidate=box;}if(data==null)continue;
    best=box;max=sx*sy;
   }
   return best;
  }
+ int Checked;
  public int Mode,Sensitivity=1;
  public int[] Read(Rectangle box){
-  Mode=0;int turbo=0,normal=0;
+  Checked=0;Mode=0;int turbo=0,normal=0;
   if(box.Left<0||box.Top<0||box.Right>w||box.Bottom>h||box.Width<270||box.Height<220)return null;
   double dx=box.Width/782.0,dy=box.Height/650.0;
   int[] s=new int[30];
   for(int i=0;i<30;i++){
-   int violet=0,light=0,blue=0,gold=0,brown=0,tag=0,frame=0,red=0,inner=0,rim=0,baseBlue=0;
+   Checked=i;int violet=0,light=0,blue=0,gold=0,brown=0,tag=0,frame=0,red=0,inner=0,rim=0,baseBlue=0;
    int left=box.Left+(int)Math.Round(i%6*132*dx),top=box.Top+(int)Math.Round(i/6*132*dy);
    for(int y=0;y<122;y++){
     int yy=top+(int)(y*dy);

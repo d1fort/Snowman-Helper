@@ -32,7 +32,7 @@ public sealed class Tactic {
         return t;
     }
     internal void Validate(){
-        if(Policy<0||Policy>3||Threshold<0||Threshold>100||JumpCases<0||JumpCases>3||JumpStage<0||JumpStage>30||
+        if(Policy<0||Policy>5||Threshold<0||Threshold>100||JumpCases<0||JumpCases>3||JumpStage<0||JumpStage>30||
            (Folder??"").Length>25||(Author??"").Length>32||(Notes??"").Length>240)
             throw new Exception("Проверь правила и описание.");
         if(Weight<0||Weight>150||string.IsNullOrWhiteSpace(Title)||Title.Length>24||Title.Any(char.IsControl)
@@ -55,7 +55,9 @@ public sealed class Library {
         return new[]{classic,strict,new Tactic{Title="Умная",Immediate=false},new Tactic{Title="По вероятности",Immediate=false,Probability=true},new Tactic{Title="Умная 2.0",Immediate=false,Deep=true,Weight=145},
             new Tactic{Title="Экономная",Immediate=false,Policy=1,Weight=150,Deep=true},
             new Tactic{Title="Агрессивная",Immediate=false,Policy=2,Weight=12},
-            new Tactic{Title="Сбалансированная",Immediate=false,Policy=3,Weight=100,Deep=true}};
+            new Tactic{Title="Сбалансированная",Immediate=false,Policy=3,Weight=100,Deep=true},
+            new Tactic{Title="Умная 3.0",Immediate=false,Policy=4,Deep=true},
+            new Tactic{Title="Адаптивная",Immediate=false,Policy=5,Deep=true}};
     }
     public Library(){Custom=new List<Tactic>();Active=Defaults()[0].Title;}
     internal List<Tactic> All(){return Defaults().Concat(Custom).ToList();}
@@ -90,25 +92,35 @@ public sealed class Library {
 // Each node groups games with exactly the same observed moves.
 // Only compatible layouts are passed to the solver, never the sampled answer.
 static class Simulation {
-    internal static int[] Run(Tactic tactic,int n,CancellationToken token){
+    internal static int[] Run(Tactic tactic,int n,CancellationToken token,int[] first=null,Dictionary<int,int> costs=null){
         var rng=new Random(39);
         var games=n==Solver.Layouts.Count?Solver.Layouts:Enumerable.Range(0,n).Select(i=>Solver.Layouts[rng.Next(Solver.Layouts.Count)]).ToList();
         var hist=new int[31];
-        Play(tactic,new int[30],games,Solver.Layouts,0,hist,token);
+        Play(tactic,new int[30],games,Solver.Layouts,0,hist,token,first,costs);
+        return hist;
+    }
+    internal static int[] Forecast(int[] board,Tactic t,CancellationToken token){
+        var pool=Solver.Layouts.FindAll(m=>{
+            for(int i=0;i<30;i++)if(board[i]!=0&&Read(m,i)!=board[i])return false;
+            return true;
+        });
+        var hist=new int[31];
+        if(pool.Count>0)Play(t,(int[])board.Clone(),pool,pool,0,hist,token,null,null);
         return hist;
     }
     static int Read(int mask,int i){
         return 1+2*((mask>>i)&1)+((mask&Solver.Around[i])!=0?1:0);
     }
-    static void Play(Tactic t,int[] b,List<int> games,List<int> possible,int depth,int[] hist,CancellationToken token){
+    static void Play(Tactic t,int[] b,List<int> games,List<int> possible,int depth,int[] hist,CancellationToken token,int[] first,Dictionary<int,int> costs){
         token.ThrowIfCancellationRequested();
-        if(b.Count(x=>x>=3)==4){hist[depth]+=games.Count;return;}
+        if(b.Count(x=>x>=3)==4){hist[depth]+=games.Count;if(costs!=null)foreach(int m in games)costs[m]=depth;return;}
         var s=new Solver(b,t,possible);
         int k=s.Best;
         if(k<0||b[k]!=0)throw new Exception("Нет допустимого хода.");
         foreach(var group in games.GroupBy(m=>Read(m,k))){
             b[k]=group.Key;
-            Play(t,b,group.ToList(),possible.FindAll(m=>Read(m,k)==group.Key),depth+1,hist,token);
+            if(first!=null&&group.Key>=3){first[depth+1]+=group.Count();}
+            Play(t,b,group.ToList(),possible.FindAll(m=>Read(m,k)==group.Key),depth+1,hist,token,group.Key>=3?null:first,costs);
             b[k]=0;
         }
     }

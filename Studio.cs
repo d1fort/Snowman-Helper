@@ -92,10 +92,10 @@ sealed partial class Editor {
             var cases=number("Перейти после N кейсов   (0 — выкл.)",223,3,draft.JumpCases);
             var stage=number("К этапу   (0 — сразу к алгоритму)",260,30,draft.JumpStage);
             var weight=number("Вес информации, %   (0 — стандартный)",297,150,draft.Weight);
-            var deep=(CheckBox)put(new CheckBox{Checked=draft.Deep},"Просчитывать концовку при ≤ 9 вариантах",18,327,475);
+            var deep=(CheckBox)put(new CheckBox{Checked=draft.Deep},"Просчитывать концовку до 9 вариантов (новые схемы — до 18)",18,327,475);
             var explain=put(new Label(),"Сначала проверяются флажки гарантии и рамки, затем порог и этапы. Режим «По вероятности» отключает вес и расчёт концовки.",18,365,480);explain.Height=51;
             var kind=(ComboBox)put(new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList},"",18,421,483);
-            kind.Items.AddRange(new object[]{"Стандартный расчёт с весом информации","Экономная · ценность информации","Агрессивная · шанс кейса","Сбалансированная · учёт худшего исхода"});kind.SelectedIndex=draft.Policy;
+            kind.Items.AddRange(new object[]{"Стандартный расчёт с весом информации","Экономная · ценность информации","Агрессивная · шанс кейса","Сбалансированная · учёт худшего исхода","Умная 3.0 · два хода вперёд","Адаптивная · смена алгоритма"});kind.SelectedIndex=draft.Policy;
             var ok=(Button)put(new Button{DialogResult=DialogResult.OK,FlatStyle=FlatStyle.Flat},"Применить к черновику",18,466,483);ok.Height=34;ok.ForeColor=mint;
             if(f.ShowDialog(this)!=DialogResult.OK)return;
             if(cases.Value>0&&stage.Value>draft.Stages.Count)throw new Exception("Сначала создай нужный этап.");

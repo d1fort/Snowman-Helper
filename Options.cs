@@ -9,6 +9,7 @@ using System.Collections.Generic;
 public sealed class Options {
     public int Opacity=100,Scale=100,View,Theme,Monitor,Sensitivity=1;
     public int X,Y,W,H,Accent;
+    public bool Guided,AutoPause,PanelHints,Expanded;
     public bool Top=true,Tray=true,Heat,Remember=true,Smooth=true;
     public int[] Keys={6,7,8,9,10,11};
     public bool[] Sounds=new bool[5];
@@ -27,7 +28,7 @@ sealed partial class Helper {
     NotifyIcon tray;
     bool[] registered=new bool[6];
     int[] corrections=Enumerable.Repeat(-1,30).ToArray();
-    int[] raw;
+    int[] raw,undoFix;
     int stable;
     string lastSignal="";
     Timer pulse=new Timer{Interval=40};
@@ -58,17 +59,19 @@ sealed partial class Helper {
         for(int i=0;i<6;i++)if(opt.Keys[i]>0)registered[i]=RegisterHotKey(Handle,i+1,0x4000,(uint)((int)Keys.F1+opt.Keys[i]-1));
         hot=registered[2];
         TopMost=opt.Top;Opacity=opt.Opacity/100.0;
-        BackColor=C(new[]{"101A2B","181A1D","201933"}[opt.Theme]);
-        panel=C(new[]{"1B2B42","303438","382E52"}[opt.Theme]);
+        BackColor=C(new[]{"0C1626","181A1D","201933"}[opt.Theme]);
+        panel=C(new[]{"1A2B41","303438","382E52"}[opt.Theme]);
         mint=opt.Accent!=0?Color.FromArgb(opt.Accent):C(new[]{"60E1CA","FFD18F","CEB0FF"}[opt.Theme]);
         SetSize();
         string taken=string.Join(", ",Enumerable.Range(0,6).Where(i=>opt.Keys[i]>0&&!registered[i]).Select(i=>"F"+opt.Keys[i]));
         if(taken!="")tray.ShowBalloonTip(3000,"Клавиши заняты",taken,ToolTipIcon.Info);
     }
-    int BaseHeight(){return opt.View==0?558:opt.View==1?191:48;}
+    int BaseHeight(){return opt.View==0?592+(opt.Expanded?(opt.PanelHints?150:110):0):opt.View==1?191:48;}
+    int drawScale=100;
     void SetSize(){
         var area=Screen.FromControl(this).WorkingArea;
-        ClientSize=new Size(326*opt.Scale/100,BaseHeight()*opt.Scale/100);
+        drawScale=Math.Min(opt.Scale,area.Height*100/BaseHeight());
+        ClientSize=new Size(326*drawScale/100,BaseHeight()*drawScale/100);
         Left=Math.Max(area.Left,Math.Min(Left,area.Right-Width));
         Top=Math.Max(area.Top,Math.Min(Top,area.Bottom-Height));Invalidate();
     }
@@ -83,16 +86,19 @@ sealed partial class Helper {
         if(i==5){Restore();CenterPanel();}
     }
     void ResetArea(){
-        manual=Rectangle.Empty;SavePrefs();paused=false;generation++;pending=null;region=Rectangle.Empty;ResetFix();Clear("Ищу поле");
+        manual=Rectangle.Empty;SavePrefs();paused=false;ForgetHint();generation++;pending=null;region=Rectangle.Empty;ResetFix();Clear("Ищу поле");
     }
-    void CenterPanel(){
-        generation++;timer.Stop();
+    void CenterPanel(bool sessions=false){
+        ForgetHint();generation++;timer.Stop();
         try{
-            using(var ui=new Dashboard(journal,lib,opt))ui.ShowDialog(this);
+            int monitor=opt.Monitor;
+            using(var ui=new Dashboard(journal,lib,opt,balance)){if(sessions)ui.OpenSession();ui.ShowDialog(this);if(ui.Reload){restart=true;BeginInvoke((Action)Close);return;}}
+            if(monitor!=opt.Monitor)manual=Rectangle.Empty;
+            if(!opt.Guided)Guide();
             active=lib.Current();ApplyOptions();SavePrefs();
-        }finally{pending=null;region=Rectangle.Empty;Clear(paused?"Пауза":"Ищу поле");timer.Start();}
+        }finally{pending=null;region=Rectangle.Empty;Clear(paused?"Пауза":"Ищу поле");if(!restart)timer.Start();}
     }
-    void ResetFix(){raw=null;for(int i=0;i<30;i++)corrections[i]=-1;}
+    void ResetFix(){raw=undoFix=null;for(int i=0;i<30;i++)corrections[i]=-1;}
     void Fix(int index){
         if(raw==null||board==null)return;
         var observed=(int[])raw.Clone();
@@ -100,18 +106,25 @@ sealed partial class Helper {
         string[] labels={"Как на экране","Закрыто","Предмет","Предмет + рамка","Кейс","Кейс + рамка"};
         for(int i=0;i<labels.Length;i++){
             int value=i-1;
-            menu.Items.Add(labels[i],null,delegate{
-                if(raw==null||!raw.SequenceEqual(observed))return;corrections[index]=value;
-                ShowBoard(Correct(raw));note="Ручная правка";
+            var item=(ToolStripMenuItem)menu.Items.Add(labels[i],null,delegate{
+                if(raw==null||!raw.SequenceEqual(observed))return;ForgetHint();undoFix=(int[])corrections.Clone();corrections[index]=value;
+                ShowBoard(Correct(raw));note=corrections.Any(v=>v>=0)?"Ручная правка":"";
             });
+            item.Checked=corrections[index]==value;
         }
+        if(undoFix!=null)menu.Items.Add("Отменить последнюю правку",null,delegate{
+            if(raw==null||undoFix==null||!raw.SequenceEqual(observed))return;
+            ForgetHint();corrections=undoFix;undoFix=null;ShowBoard(Correct(raw));
+            note=corrections.Any(v=>v>=0)?"Ручная правка":"";
+        });
+        menu.Closed+=delegate{BeginInvoke((Action)(()=>menu.Dispose()));};
         menu.Show(Cursor.Position);
     }
     int[] Correct(int[] data){
         if(raw!=null&&raw.Where((v,i)=>v>0&&data[i]==0).Any())ResetFix();
         var b=(int[])data.Clone();
         for(int i=0;i<30;i++){
-            if(raw!=null&&raw[i]!=data[i])corrections[i]=-1;
+            if(raw!=null&&raw[i]!=data[i]){corrections[i]=-1;undoFix=null;}
             if(corrections[i]>=0)b[i]=corrections[i];
         }
         raw=(int[])data.Clone();return b;
@@ -131,6 +144,7 @@ sealed partial class Helper {
     void QuickMenu(){
         var m=new ContextMenuStrip();
         m.Items.Add("Мой центр",null,delegate{CenterPanel();});
+        m.Items.Add("Мастер настройки",null,delegate{timer.Stop();generation++;try{Guide();}finally{timer.Start();}});
         m.Items.Add("Сменить размер окна",null,delegate{ChangeView((opt.View+1)%3);});
         m.Items.Add("Карта вероятностей",null,delegate{opt.Heat=!opt.Heat;SavePrefs();Invalidate();});
         m.Items.Add("Пауза / продолжить",null,delegate{Pause();});

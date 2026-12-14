@@ -29,11 +29,18 @@ sealed class Selector:Form {
 sealed partial class Dashboard:Form {
     readonly Journal journal;readonly Library library;
     readonly Color bg=Color.FromArgb(16,26,43),panel=Color.FromArgb(29,47,72),mint=Color.FromArgb(96,225,202);
+    readonly List<Button> tabs=new List<Button>();
+    void Highlight(int n){
+        for(int i=0;i<tabs.Count;i++){
+            var b=tabs[i];b.BackColor=i==n?mint:panel;b.ForeColor=i==n?bg:Color.AliceBlue;
+            b.FlatAppearance.MouseOverBackColor=i==n?mint:Color.FromArgb(45,70,97);
+        }
+    }
     readonly Panel stats=new Panel(),history=new Panel(),search=new Panel();
     readonly ListBox rounds=new ListBox(),ranking=new ListBox();
     readonly Label[] grid=new Label[30];
     Label info,description,progress;
-    Button confirm,run,save;ComboBox breadth;
+    Button review,confirm,run,save;ComboBox breadth;
     int frame;
     List<Tactic> candidates;
     List<Standing> scores;
@@ -50,16 +57,17 @@ sealed partial class Dashboard:Form {
     Label L(Control p,string text,int x,int y,int w,int h){
         var l=Add(p,new Label(),x,y,w,h,text);l.UseMnemonic=false;return l;
     }
-    internal Dashboard(Journal j,Library lib,Options options=null){
+    internal Dashboard(Journal j,Library lib,Options options=null,int? coins=null){
+        balance=coins;
         opt=options??new Options();
         journal=j;library=lib;Text="Snowman Helper   /   Мой центр";
         AutoScaleMode=AutoScaleMode.None;Font=new Font("Segoe UI",10);
         BackColor=bg;ForeColor=Color.AliceBlue;ClientSize=new Size(752,510);
         FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=MinimizeBox=false;StartPosition=FormStartPosition.CenterScreen;
-        var pages=new[]{stats,history,search,analysis,calc,settings};string[] names={"Статистика","Повторы","Поиск тактик","Аналитика","Калькулятор","Настройки"};
+        var pages=new[]{stats,history,search,analysis,calc,settings,session};string[] names={"Статистика","Повторы","Поиск","Аналитика","Угольки","Настройки","Сессии"};
         for(int i=0;i<pages.Length;i++){
             int k=i;var page=pages[i];Add(this,page,18,68,716,430);page.BackColor=bg;
-            B(this,names[i],18+i*120,15,115,()=>{if(k==0)RefreshStats();if(k==3&&updateSample!=null)updateSample();pages[k].BringToFront();});
+            tabs.Add(B(this,names[i],18+i*103,15,99,()=>{Highlight(k);if(k==0)RefreshStats();if(k==6)BuildSession();if(k==3&&updateSample!=null)updateSample();pages[k].BringToFront();}));
         }
         Add(history,rounds,0,5,235,330);
         B(history,"Другие тактики",0,345,235,Alternatives);rounds.BorderStyle=BorderStyle.None;
@@ -72,7 +80,7 @@ sealed partial class Dashboard:Form {
         B(history,"Вперёд  ▶",393,345,125,()=>{frame++;Replay();});
         confirm=B(history,"Проверить итог",525,345,175,Confirm);
         confirm.Enabled=false;
-        L(history,"В статистику входят только завершённые карточки. «К» — кейс, «+» — оранжевая рамка.",0,395,715,32);
+        review=B(history,"Разбор и удача",0,389,235,Review);review.Enabled=false;L(history,"«К» — кейс, «+» — оранжевая рамка.",260,396,440,30);
         rounds.SelectedIndexChanged+=delegate{frame=0;Replay();};
         if(rounds.Items.Count>0)rounds.SelectedIndex=0;
         L(search,"Выбери число новых схем. Поиск сравнит их с библиотекой на всех 27 405 полях. Меньший расход лучше. Расчёт идёт в одном фоновом потоке.",0,0,706,55);
@@ -84,12 +92,13 @@ sealed partial class Dashboard:Form {
         ranking.SelectedIndexChanged+=delegate{ShowPlan();};
         L(search,"Расход указан в угольках Турбовика. В игре выбери сохранённую тактику вручную.",0,390,710,36);
         FormClosing+=delegate{if(stop!=null)stop.Cancel();};
-        BuildAnalysis();BuildCalc();BuildSettings();RefreshStats();stats.BringToFront();
+        BuildAnalysis();BuildCalc();BuildSettings();RefreshStats();stats.BringToFront();Highlight(0);
     }
     void RefreshStats(){
         foreach(Control c in stats.Controls.Cast<Control>().ToArray())c.Dispose();
         var a=journal.Items.Where(r=>r.Complete).ToArray();
-        L(stats,"Турбовик    /    завершённые карточки",0,4,615,32).ForeColor=mint;
+        L(stats,"ТУРБОВИК    /    ОБЩИЙ ИТОГ",0,5,300,28).ForeColor=mint;
+        L(stats,Follow(a),303,2,406,28).TextAlign=ContentAlignment.MiddleRight;
         var v=new[]{a.Length.ToString(),(a.Length*4).ToString(),(a.Sum(r=>r.Moves)*10).ToString(),a.Length==0?"—":a.Average(r=>r.Moves*10).ToString("F1")};
         string[] caption={"Карточки","Кейсы","Угольки","За карточку"};
         for(int i=0;i<4;i++){
@@ -103,7 +112,8 @@ sealed partial class Dashboard:Form {
         foreach(var group in a.GroupBy(r=>r.Strategy).OrderBy(g=>g.Average(r=>r.Moves)))
             box.Items.Add(string.Format("{0}     ·     партий {1}     ·     {2:F2} хода     ·     {3:F1} угольков за карточку",group.Key,group.Count(),group.Average(r=>r.Moves),group.Average(r=>10*r.Moves)));
         L(stats,"Ждут проверки   "+journal.Items.Count(r=>!r.Complete&&r.Estimated)+"     /     Фрагменты   "+journal.Items.Count(r=>!r.Complete&&!r.Estimated)+"     "+journal.Error,0,340,710,31).ForeColor=mint;
-        L(stats,"Если игра раскрыла всю карточку сразу, проверь финал в истории. Цена хода — 10 угольков. Пока открыт центр, распознавание приостановлено.",0,376,700,51);
+        L(stats,"Пока центр открыт, сканирование на паузе.",0,385,420,40);
+        B(stats,"Рекорды и закономерности",437,380,273,()=>{days.SelectedIndex=0;updateSample();Report();});
     }
     Round Selected {get{return rounds.SelectedItem as Round;}}
     void Replay(){
@@ -117,7 +127,7 @@ sealed partial class Dashboard:Form {
         }
         info.Text=string.Format("Кадр {0}/{1}   ·   открыто {2}   ·   {3}\nХод {4}   /   совет {5}   /   {6} угольков",frame+1,r.Steps.Count(),f.Cells.Count(x=>x!=0),f.Plan,
             f.Move<0?"неизвестен":Solver.Name(f.Move),f.Advice<0?"—":Solver.Name(f.Advice),10*f.Cells.Count(x=>x!=0));
-        confirm.Enabled=!r.Complete&&(r.Estimated||r.Last.Count(v=>v>=3)==3);
+        review.Enabled=r.Complete;confirm.Enabled=!r.Complete&&(r.Estimated||r.Last.Count(v=>v>=3)==3);
     }
     void Confirm(){
         var r=Selected;
@@ -129,7 +139,7 @@ sealed partial class Dashboard:Form {
                 menu.Items.Add("Последний кейс "+Solver.Name(k),null,delegate{
                     if(MessageBox.Show(this,"Подтвердить последний ход "+Solver.Name(k)+" и итог "+(r.Moves+1)*10+" угольков без других ходов?","Турбовик",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
                     var cells=(int[])r.Last.Clone();cells[k]=Enumerable.Range(0,30).Any(j=>cells[j]>=3&&(Solver.Around[k]&(1<<j))!=0)?4:3;
-                    r.Steps.Add(new Frame{Seen=DateTime.MinValue,Cells=cells,Plan=r.Steps.Last().Plan,Advice=-1,Move=k});Finish(r);
+                    r.Steps.Add(new Frame{Seen=DateTime.MinValue,Cells=cells,Plan=r.Steps.Last().Plan,SessionId=r.Steps.Last().SessionId,Paid=10,Advice=-1,Move=k});Finish(r);
                 });
             }
             menu.Show(confirm,0,confirm.Height);return;
@@ -161,7 +171,7 @@ sealed partial class Dashboard:Form {
         var t=Choice();var row=scores[ranking.SelectedIndex];
         var moves=string.Join(" → ",t.Stages.SelectMany(x=>x).Select(Solver.Name));
         description.Text=t.Title+"\n\nСреднее   "+row.Turbo.ToString("F2")+" угольков\nДиапазон   "+row.Min+" – "+row.Max+" ходов\n"+
-            (t.Probability?"По вероятности":t.Policy>0?new[]{"","Экономная","Агрессивная","Сбалансированная"}[t.Policy]:"Вес информации   "+(t.Weight==0?18:t.Weight)+"%")+"\n"+(t.Deep?"Расчёт концовки включён":"Обычный расчёт")+"\n"+(moves==""?"Свободный старт":moves);
+            (t.Probability?"По вероятности":t.Policy>0?new[]{"","Экономная","Агрессивная","Сбалансированная","Умная 3.0","Адаптивная"}[t.Policy]:"Вес информации   "+(t.Weight==0?18:t.Weight)+"%")+"\n"+(t.Deep?"Расчёт концовки включён":"Обычный расчёт")+"\n"+(moves==""?"Свободный старт":moves);
         save.Enabled=!library.All().Any(x=>x.Title==t.Title);
     }
     void Store(){

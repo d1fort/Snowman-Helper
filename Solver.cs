@@ -22,7 +22,7 @@ sealed class Solver {
             Layouts.Add((1<<a)|(1<<b)|(1<<c)|(1<<d));
     }
     internal string Reason;
-    internal Solver(int[] board,Tactic plan,List<int> pool=null){
+    internal Solver(int[] board,Tactic plan,List<int> pool=null,int exclude=0){
         int open=0,cases=0,forbidden=0;
         var amber=new List<int>();
         for(int i=0;i<30;i++){
@@ -32,6 +32,7 @@ sealed class Solver {
             if(board[i]%2==0)amber.Add(Around[i]);
             else forbidden|=Around[i];
         }
+        bool advanced=plan.Policy>=4&&!plan.Probability;
         var remaining=new List<int>(10);
         int[,] outcomes=new int[30,4];
         foreach(int m in pool??Layouts){
@@ -39,7 +40,7 @@ sealed class Solver {
             bool valid=true;
             foreach(int mask in amber)if((m&mask)==0){valid=false;break;}
             if(!valid)continue;
-            Total++;if(Total<=9)remaining.Add(m);
+            Total++;if(advanced||Total<=9)remaining.Add(m);
             for(int i=0;i<30;i++)if(board[i]==0){
                 int hit=(m>>i)&1;
                 Hits[i]+=hit;
@@ -48,7 +49,8 @@ sealed class Solver {
         }
         
         if(Total==0||Found==4)return;
-        var order=Stars.Concat(Enumerable.Range(0,30)).Distinct().Where(i=>board[i]==0).ToArray();
+        var order=Stars.Concat(Enumerable.Range(0,30)).Distinct().Where(i=>board[i]==0&&(exclude&(1<<i))==0).ToArray();
+        if(order.Length==0)return;
         int sure=-1;
         foreach(int i in order)if(Hits[i]==Total){sure=i;break;}
         if(plan.Sure&&sure>=0){Best=sure;Reason="Кейс во всех вариантах";return;}
@@ -72,13 +74,22 @@ sealed class Solver {
             var stage=plan.Stages[p];
             for(int j=0;j<stage.Count;j++){
                 int i=stage[j];
-                if(board[i]!=0)continue;
+                if(board[i]!=0||(exclude&(1<<i))!=0)continue;
                 // A zero-chance cell can still reveal useful information.
                 if(plan.Skip&&Hits[i]==0&&(outcomes[i,0]==Total||outcomes[i,1]==Total))continue;
                 Best=i;Reason="Этап "+(p+1)+"  ·  ход "+(j+1)+" из "+stage.Count;return;
             }
         }
-        if(plan.Deep&&!plan.Probability&&Total>1&&Total<=9){
+        if(advanced&&Total>1){
+            if(exclude==0&&plan.Deep&&Total<=18){
+                Best=Planning.Exact(remaining,order);Reason="Расчёт до конца";return;
+            }
+            if(Total<=(plan.Policy==4?1500:300)){
+                Best=Planning.Two(remaining,order,outcomes);
+                if(Best>=0){Reason="На два хода вперёд";return;}
+            }
+        }
+        if(exclude==0&&plan.Deep&&!plan.Probability&&Total>1&&Total<=9){
             Best=Endgame.Choose(remaining,order);
             Reason="Расчёт до конца";return;
         }
@@ -98,13 +109,13 @@ sealed class Solver {
                     worst=Math.Max(worst,p);if(p>0)entropy-=p*Math.Log(p,2);
                 }
                 double hit=(double)Hits[i]/Total;
-                if(plan.Policy==1)score=hit+entropy*.5;
+                if(plan.Policy==4||plan.Policy==1||plan.Policy==5&&Found>0)score=hit+entropy*.5;
                 if(plan.Policy==2)score=hit+.000001*gain;
-                if(plan.Policy==3)score=hit+.65*gain+.35*(1-worst);
+                if(plan.Policy==3||plan.Policy==5&&Found==0)score=hit+.65*gain+.35*(1-worst);
             }
             if(score>maximum+1e-9){maximum=score;Best=i;}
         }
-        Reason=Best==sure?"Кейс во всех вариантах":plan.Probability?"Максимальный шанс":"Умный выбор";
+        Reason=Best==sure?"Кейс во всех вариантах":plan.Probability?"Максимальный шанс":plan.Policy==5?(Found==0?"Баланс на старте":"Поиск информации"):plan.Policy==4?"Поиск информации":"Умный выбор";
     }
 }
 

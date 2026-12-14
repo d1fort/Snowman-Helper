@@ -7,11 +7,15 @@ using System.Threading;
 public sealed class Frame {
     public int[] Cells {get;set;}
     public string Plan {get;set;}
+    public bool Displayed {get;set;}
+    public string SessionId {get;set;}
+    public int Paid {get;set;}
     public int Advice {get;set;}
     public int Move {get;set;}
     public DateTime Seen {get;set;}
 }
 public sealed class Round {
+    public Tactic Rules {get;set;}
     public string Id {get;set;}
     public DateTime Time {get;set;}
     public List<Frame> Steps {get;set;}
@@ -29,9 +33,10 @@ sealed class Journal {
     internal List<Round> Items=new List<Round>();
     internal Round Current;
     readonly string path;
+    internal Sessions Runs;
     internal string Error="";
     internal Journal(string folder){
-        path=folder;
+        path=folder;Runs=new Sessions(folder==null?null:folder+"Sessions");
         if(path==null)return;
         try{
             if(Directory.Exists(path))foreach(string file in Directory.GetFiles(path,"*.json")){
@@ -46,8 +51,9 @@ sealed class Journal {
         }catch{Error="История недоступна";}
     }
     internal void Archive(){
-        if(path!=null&&Directory.Exists(path))
-            Directory.Move(path,path+"-archive-"+DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
+        string suffix="-archive-"+DateTime.Now.ToString("yyyyMMdd-HHmmss-fff");
+        if(path!=null&&Directory.Exists(path))Directory.Move(path,path+suffix);
+        try{Runs.Archive(suffix);}catch{if(path!=null&&Directory.Exists(path+suffix))Directory.Move(path+suffix,path);throw;}
         Items.Clear();Current=null;Error="";
     }
     internal void Store(Round r){
@@ -55,7 +61,7 @@ sealed class Journal {
         try{Library.Write(Path.Combine(path,r.Id+".json"),r);}
         catch{Error="Ошибка записи истории";}
     }
-    internal void Observe(int[] b,int mode,Tactic t,int advice){
+    internal void Observe(int[] b,int mode,Tactic t,int advice,bool displayed=false){
         if(mode==1){Current=null;return;}
         int opened=b.Count(x=>x!=0),found=b.Count(x=>x>=3);
         if(opened==0){Current=null;return;}
@@ -70,7 +76,7 @@ sealed class Journal {
         if(flood&&Current==null)return;
         if(Current==null){
             if(mode!=2||found>=4)return;
-            Current=new Round();Items.Insert(0,Current);
+            Current=new Round{Rules=t.Copy()};Items.Insert(0,Current);
         }
         var r=Current;
         if(r.Complete||r.Estimated)return;
@@ -85,7 +91,8 @@ sealed class Journal {
         }
         r.Complete=found==4&&!r.Estimated;
         r.Time=DateTime.Now;
-        r.Steps.Add(new Frame{Seen=r.Time,Cells=(int[])b.Clone(),Plan=t.Title,Move=changed.Count==1?changed[0]:-1,
+        if(r.Rules!=null&&new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(t)!=new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(r.Rules))r.Rules=null;
+        r.Steps.Add(new Frame{SessionId=Runs.ActiveId,Paid=changed.Count*10,Displayed=displayed&&changed.Count==1&&!r.Estimated&&advice>=0,Seen=r.Time,Cells=(int[])b.Clone(),Plan=t.Title,Move=changed.Count==1?changed[0]:-1,
             Advice=changed.Count==1&&(r.Steps.Count>0||opened==1)?advice:-1});
         Store(r);
     }

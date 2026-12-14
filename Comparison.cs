@@ -8,15 +8,16 @@ using System.Windows.Forms;
 
 sealed class Standing {
     internal string Name;
+    internal int[] Hist,First;
     internal int Moves, Rank, Min, Max;
     internal double Normal, Turbo;
     internal static List<Standing> Calculate(List<Tactic> plans,int n,CancellationToken token,Action<int> progress){
         var results=new List<Standing>();
         foreach(var plan in plans){
             token.ThrowIfCancellationRequested();
-            int[] hist=Simulation.Run(plan,n,token);
+            var first=new int[31];int[] hist=Simulation.Run(plan,n,token,first);
             int moves=hist.Select((freq,i)=>freq*i).Sum();
-            results.Add(new Standing{Name=plan.Title,Moves=moves,Normal=moves/(double)n,Turbo=10.0*moves/n,
+            results.Add(new Standing{Hist=hist,First=first,Name=plan.Title,Moves=moves,Normal=moves/(double)n,Turbo=10.0*moves/n,
                 Min=Array.FindIndex(hist,x=>x>0),Max=Array.FindLastIndex(hist,x=>x>0)});
             if(progress!=null)progress(results.Count);
         }
@@ -72,6 +73,11 @@ sealed class Comparison:Form {
         }
         Invalidate();
     }
+    protected override void OnMouseDown(MouseEventArgs e){
+        if(rows==null||e.Y<137||e.Y>=137+visible*44)return;
+        var r=rows[bar.Value+(e.Y-137)/44];
+        using(var chart=new Distribution(r.Name,r.Hist,r.First))chart.ShowDialog(this);
+    }
     protected override void OnMouseWheel(MouseEventArgs e){
         if(rows!=null&&rows.Count>visible)
             bar.Value=Math.Max(0,Math.Min(rows.Count-visible,bar.Value-Math.Sign(e.Delta)*2));
@@ -117,7 +123,7 @@ sealed class Comparison:Form {
         }
         int bottom=137+44*visible;
         Line(g,"Средний расход до четырёх кейсов. Один ход стоит 1 уголёк у Снеговика и 10 у Турбовика.",20,bottom+5,735,14,ink);
-        Line(g,"Меньше — лучше. Места определяются до округления. Все раскладки считаются равновероятными.",20,bottom+31,735,13,muted);
+        Line(g,"Нажми на строку для разбора ходов. Все раскладки считаются равновероятными.",20,bottom+31,735,13,muted);
     }
 }
 

@@ -194,10 +194,11 @@ sealed partial class Editor:Form {
             var d=ReadDraft();int n=SampleSize();compare.Enabled=count.Enabled=false;
             running=new CancellationTokenSource();var token=running.Token;
             simulate.Text="Остановить";report.Text="Считаю "+n+" партий…";
-            var hist=await Task.Run(()=>Simulation.Run(d,n,token));
+            var first=new int[31];var hist=await Task.Run(()=>Simulation.Run(d,n,token,first));
             if(IsDisposed)return;
             double mean=hist.Select((v,i)=>v*i).Sum()/(double)n;
             report.Text=string.Format("{0}  ·  {1} партий\nСнеговик   {2:F2} угольков в среднем\nДиапазон   {3} – {4} ходов\nТурбовик   {5:F2} угольков в среднем",d.Title,n,mean,Array.FindIndex(hist,v=>v>0),Array.FindLastIndex(hist,v=>v>0),10*mean);
+            using(var chart=new Distribution(d.Title,hist,first))chart.ShowDialog(this);
         }catch(OperationCanceledException){if(!IsDisposed)report.Text="Остановлено";}
         catch(Exception ex){if(!IsDisposed)report.Text=ex.Message;}
         finally{if(running!=null)running.Dispose();running=null;if(!IsDisposed){compare.Enabled=count.Enabled=true;simulate.Text="Проверить";}}
