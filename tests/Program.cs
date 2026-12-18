@@ -9,6 +9,9 @@ namespace SnowmanHelper
     /// Tests.exe [fixtures]                      run all tests, exit code 1 on any failure
     /// Tests.exe --build-book width nested file  rebuild the decision tree of the recommended tactic
     /// Tests.exe --vision fixtures               run only the recognizer
+    /// Tests.exe --analyze files                 look for patterns in shared cards
+    /// Tests.exe --power                         cards needed to notice a pattern
+    /// Tests.exe --explain image                 print colour counts of every cell
     /// Tests.exe --learn image x y width height  print digit samples for Glyphs.cs
     /// </summary>
     static class Program
@@ -39,6 +42,32 @@ namespace SnowmanHelper
             {
                 VisionTests.Run(args[1], Check);
                 return failed == 0 ? 0 : 1;
+            }
+            if (args.Length > 1 && args[0] == "--analyze")
+            {
+                var cards = new System.Collections.Generic.List<Card>();
+                for (int i = 1; i < args.Length; i++)
+                {
+                    int rejected;
+                    cards.AddRange(CardFile.Load(args[i], out rejected));
+                    Console.WriteLine("{0}: {1} cards, {2} rejected", Path.GetFileName(args[i]), cards.Count, rejected);
+                }
+                var x = Insight.Study(cards, System.Threading.CancellationToken.None);
+                Console.WriteLine("Cards {0}, players {1}, evidence {2:G3} of {3}", x.Cards, x.Players, x.Evidence, Insight.Need);
+                foreach (var c in x.Checks) Console.WriteLine("{0}  {1}  p = {2:G3}\n   {3}", c.Found ? "FOUND" : "     ", c.Name, c.Chance, c.Text);
+                Console.WriteLine(x.Verdict());
+                return 0;
+            }
+            if (args.Length == 1 && args[0] == "--power") { CoreTests.Power(); return 0; }
+            if (args.Length == 2 && args[0] == "--explain")
+            {
+                using (var b = new Bitmap(args[1]))
+                {
+                    var vision = new Vision(Shot.FromBitmap(b));
+                    var box = vision.Find();
+                    for (int i = 0; i < Field.Cells && !box.IsEmpty; i++) Console.WriteLine(vision.Explain(box, i));
+                }
+                return 0;
             }
             if (args.Length == 6 && args[0] == "--learn")
             {

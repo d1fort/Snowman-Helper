@@ -63,7 +63,9 @@ namespace SnowmanHelper
 
         public readonly int[] Hits = new int[Field.Cells];
         public readonly int[,] Outcomes = new int[Field.Cells, 4];
+        /// <summary>Sum of the weights of the remaining layouts. Without learned weights it is their number.</summary>
         public int Total { get; private set; }
+        public int Count { get; private set; }
         public int Found { get; private set; }
         public int Best { get; private set; } = -1;
         public string Reason { get; private set; } = "";
@@ -79,7 +81,7 @@ namespace SnowmanHelper
 
         void Choose(int cell, string reason) { Best = cell; Reason = reason; }
 
-        public Solver(int[] board, Tactic plan, List<int> pool = null, int exclude = 0)
+        public Solver(int[] board, Tactic plan, List<int> pool = null, int exclude = 0, Prior prior = null)
         {
             int open = 0, cases = 0, forbidden = 0;
             var amber = new List<int>();
@@ -100,10 +102,12 @@ namespace SnowmanHelper
                 bool valid = true;
                 foreach (int mask in amber) if ((m & mask) == 0) { valid = false; break; }
                 if (!valid) continue;
-                Total++;
-                if (advanced || Total <= 9) remaining.Add(m);
+                int weight = prior == null ? 1 : prior.Weight(m);
+                Total += weight;
+                Count++;
+                if (advanced || Count <= 9) remaining.Add(m);
                 for (int i = 0; i < Field.Cells; i++)
-                    if (board[i] == 0) Outcomes[i, Field.Outcome(m, i)]++;
+                    if (board[i] == 0) Outcomes[i, Field.Outcome(m, i)] += weight;
             }
             for (int i = 0; i < Field.Cells; i++) Hits[i] = Outcomes[i, 2] + Outcomes[i, 3];
             if (Total == 0 || Found == Field.Cases) return;
@@ -125,28 +129,28 @@ namespace SnowmanHelper
 
             if (FollowStages(board, plan, exclude)) return;
 
-            if (advanced && Total > 1)
+            if (advanced && Count > 1)
             {
                 bool book = plan.Policy == Tactic.BookPolicy;
-                if (exclude == 0 && book)
+                if (exclude == 0 && book && (prior == null || !prior.FromStart))
                 {
                     int move = Book.Find(board);
                     if (move >= 0) { Choose(move, "Дерево решений"); return; }
                 }
-                if (exclude == 0 && plan.Deep && Total <= (book ? Book.ExactLimit : 18))
+                if (exclude == 0 && plan.Deep && Count <= (book ? Book.ExactLimit : 18))
                 {
-                    Choose(Planning.Exact(remaining, order), "Расчёт до конца");
+                    Choose(Planning.Exact(remaining, order, prior), "Расчёт до конца");
                     return;
                 }
-                if (Total <= (plan.Policy == 5 ? 300 : 1500))
+                if (Count <= (plan.Policy == 5 ? 300 : 1500))
                 {
-                    int move = Planning.Two(remaining, order, Outcomes);
+                    int move = Planning.Two(remaining, order, Outcomes, prior);
                     if (move >= 0) { Choose(move, "На два хода вперёд"); return; }
                 }
             }
-            if (exclude == 0 && plan.Deep && !plan.Probability && Total > 1 && Total <= 9)
+            if (exclude == 0 && plan.Deep && !plan.Probability && Count > 1 && Count <= 9)
             {
-                Choose(Planning.Exact(remaining, order), "Расчёт до конца");
+                Choose(Planning.Exact(remaining, order, prior), "Расчёт до конца");
                 return;
             }
             PickByScore(plan, order, sure);

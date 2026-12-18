@@ -59,6 +59,7 @@ namespace SnowmanHelper
                 { "Статистика", () => new StatsPage(this) },
                 { "Повторы", () => new ReplayPage(this) },
                 { "Аналитика", () => new AnalyticsPage(this) },
+                { "Общая база", () => new SharedPage(this) },
                 { "Тактики", () => new TacticsPage(this) },
                 { "Сравнение", () => new ComparePage(this) },
                 { "Сессии", () => new SessionsPage(this) },
@@ -145,7 +146,7 @@ namespace SnowmanHelper
             var a = Engine.Chronicle();
             var root = new StackPanel();
             if (a.Length == 0)
-                root.Children.Add(Ui.Card(Ui.Text("Здесь появятся твои карточки Турбовика. Открой новую карточку в игре: помощник запишет её сам. Обычный Снеговик в журнал не попадает.", 14)).Gap(0, 0, 10, 12));
+                root.Children.Add(Ui.Card(Ui.Text("Здесь появятся твои карточки Турбовика. Открой новую карточку в игре: помощник запишет её сам. Карточки обычного Снеговика тоже пишутся, они видны в «Повторах».", 14)).Gap(0, 0, 10, 12));
             root.Children.Add(Ui.Columns("* * * *",
                 Figure(a.Length.ToString("N0"), "карточек"), Figure((a.Length * 4).ToString("N0"), "кейсов"),
                 Figure((a.Sum(r => r.Moves()) * 10).ToString("N0"), "угольков"),
@@ -170,6 +171,9 @@ namespace SnowmanHelper
                         Ui.Text(g.Average(r => 10 * r.Moves()).ToString("F1") + " уг.", 13)).Gap(0, 5, 0, 5));
                 root.Children.Add(Ui.Card(rows).Gap(0, 0, 10));
             }
+            var snow = Engine.Snowman.Closed();
+            if (snow.Length > 0)
+                root.Children.Add(Ui.Text("Обычный Снеговик:  карточек " + snow.Length + "   ·   в среднем " + snow.Average(r => r.Moves()).ToString("F1") + " уг.   ·   лучшая " + snow.Min(r => r.Moves()) + " ход.", 13, "Soft").Gap(2, 14));
             int waiting = Journal.Items.Count(r => !r.Complete && r.Estimated), parts = Journal.Items.Count(r => !r.Complete && !r.Estimated);
             if (waiting + parts > 0)
                 root.Children.Add(Ui.Text("Ждут проверки: " + waiting + "   ·   незаконченных записей: " + parts, 13, "Amber").Gap(2, 14));
@@ -186,7 +190,8 @@ namespace SnowmanHelper
         readonly BoardView board = new BoardView(66, 50, 5);
         readonly TextBlock info = Ui.Text("", 14), result = Ui.Text("", 13, "Soft");
         readonly Slider line = new Slider { IsSnapToTickEnabled = true, TickFrequency = 1, SmallChange = 1, LargeChange = 1 };
-        readonly Button play, confirm, review, others;
+        readonly Button play, confirm, review, others, share;
+        readonly ComboBox source;
         readonly System.Windows.Threading.DispatcherTimer timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
 
         public ReplayPage(CenterWindow c) : base(c)
@@ -195,15 +200,18 @@ namespace SnowmanHelper
             confirm = Ui.Button("Проверить итог", Confirm);
             review = Ui.Async("Разбор и удача", Review);
             others = Ui.Async("Другие тактики", Others);
+            share = Ui.Button("Поделиться", Share);
+            share.ToolTip = "Скопировать код этой партии";
+            source = Ui.Pick(new[] { "Мой Турбовик", "Мой Снеговик", "Общая база" }, 0, i => Enter());
             line.ValueChanged += (s, e) => Draw();
             rounds.SelectionChanged += (s, e) => Load();
             timer.Tick += (s, e) => { if (line.Value < line.Maximum) line.Value++; else Stop(); };
             var right = Ui.Stack(board, info.Gap(20, 14), line.Gap(20, 10, 0, 10),
                 Ui.Line(Ui.Button("◀", () => line.Value--), play.Gap(8, 0), Ui.Button("▶", () => line.Value++).Gap(8, 0), confirm.Gap(8, 0)).Gap(20, 0),
-                Ui.Line(review, others.Gap(8, 0)).Gap(20, 10), result.Gap(20, 12));
+                Ui.Line(review, others.Gap(8, 0), share.Gap(8, 0)).Gap(20, 10), result.Gap(20, 12));
             right.Width = 470;
             right.HorizontalAlignment = HorizontalAlignment.Left;
-            Children.Add(Ui.Columns("250 24 *", rounds, null,
+            Children.Add(Ui.Columns("250 24 *", Ui.Rows("auto *", source.Gap(0, 0, 0, 8), rounds), null,
                 new ScrollViewer { Content = right, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false }));
         }
 
@@ -213,8 +221,10 @@ namespace SnowmanHelper
         {
             var old = Selected;
             rounds.Items.Clear();
-            foreach (var r in Journal.Items) rounds.Items.Add(r);
-            rounds.SelectedItem = old != null && Journal.Items.Contains(old) ? old : Journal.Items.FirstOrDefault();
+            var items = source.SelectedIndex == 0 ? Journal.Items : source.SelectedIndex == 1 ? Engine.Snowman.Items :
+                Engine.Shared.Items.OrderByDescending(c => c.Time, StringComparer.Ordinal).Select(c => c.ToRound()).ToList();
+            foreach (var r in items) rounds.Items.Add(r);
+            rounds.SelectedItem = items.FirstOrDefault(r => old != null && r.Id == old.Id) ?? items.FirstOrDefault();
             if (rounds.Items.Count == 0) Load();
         }
 
@@ -229,7 +239,8 @@ namespace SnowmanHelper
             line.Value = r == null ? 0 : line.Maximum;
             line.IsEnabled = play.IsEnabled = r != null && r.Steps.Count > 1;
             review.IsEnabled = others.IsEnabled = r != null && r.Complete;
-            confirm.Visibility = r != null && !r.Complete && (r.Estimated || r.Last().Count(Field.IsCase) == 3) ? Visibility.Visible : Visibility.Collapsed;
+            share.IsEnabled = r != null && (r.Complete || r.Estimated);
+            confirm.Visibility = source.SelectedIndex != 2 && r != null && !r.Complete && (r.Estimated || r.Last().Count(Field.IsCase) == 3) ? Visibility.Visible : Visibility.Collapsed;
             Draw();
         }
 
@@ -259,9 +270,9 @@ namespace SnowmanHelper
                 else if (f != null && i == f.Advice) { look.Edge = Theme.Color("Accent"); look.EdgeWidth = 2; }
                 return look;
             });
-            if (f == null) { info.Text = "Пока нет партий Турбовика."; return; }
+            if (f == null) { info.Text = "Здесь пока нет партий."; return; }
             int opened = f.Cells.Count(x => x != 0);
-            info.Text = "Кадр " + ((int)line.Value + 1) + " из " + r.Steps.Count + "   ·   открыто " + opened + "   ·   " + opened * 10 + " уг.   ·   " + f.Plan +
+            info.Text = "Кадр " + ((int)line.Value + 1) + " из " + r.Steps.Count + "   ·   открыто " + opened + "   ·   " + opened * r.Price() + " уг.   ·   " + f.Plan +
                 "\nХод " + (f.Move < 0 ? "неизвестен" : Field.Name(f.Move)) + "   ·   совет " + (f.Advice < 0 ? "—" : Field.Name(f.Advice));
         }
 
@@ -271,7 +282,7 @@ namespace SnowmanHelper
             if (r.Estimated)
             {
                 if (Dialog.Ask(this, "Проверка итога", "Последним был ход " + Field.Name(r.Steps.Last().Move) + "? Всего " + r.Moves() + " ходов, " +
-                    r.Moves() * 10 + " угольков. Карточка попадёт в статистику.", "Верно")) Finish(r);
+                    r.Moves() * r.Price() + " угольков. Карточка попадёт в статистику.", "Верно")) Finish(r);
                 return;
             }
             var s = new Solver(r.Last(), Library.Current());
@@ -281,11 +292,11 @@ namespace SnowmanHelper
                 int k = i;
                 menu.Items.Add(Ui.Item("Последний кейс  " + Field.Name(k), () =>
                 {
-                    if (!Dialog.Ask(this, "Проверка итога", "Последний ход " + Field.Name(k) + ", итог " + (r.Moves() + 1) * 10 + " угольков, других ходов не было?", "Верно")) return;
+                    if (!Dialog.Ask(this, "Проверка итога", "Последний ход " + Field.Name(k) + ", итог " + (r.Moves() + 1) * r.Price() + " угольков, других ходов не было?", "Верно")) return;
                     var cells = (int[])r.Last().Clone();
                     cells[k] = Enumerable.Range(0, Field.Cells).Any(j => Field.IsCase(cells[j]) && (Field.Around[k] & 1 << j) != 0) ? 4 : 3;
                     var last = r.Steps.Last();
-                    r.Steps.Add(new Frame { Seen = DateTime.MinValue, Cells = cells, Plan = last.Plan, SessionId = last.SessionId, Paid = 10, Advice = -1, Move = k });
+                    r.Steps.Add(new Frame { Seen = DateTime.MinValue, Cells = cells, Plan = last.Plan, SessionId = last.SessionId, Paid = r.Price(), Advice = -1, Move = k });
                     Finish(r);
                 }));
             }
@@ -296,10 +307,20 @@ namespace SnowmanHelper
         {
             r.Complete = true;
             r.Estimated = false;
-            Journal.Store(r);
+            (r.Mode == 1 ? Engine.Snowman : Journal).Store(r);
+            Engine.Study();
             Enter();
             Load();
             if (Journal.Error != "") Dialog.Show(this, Journal.Error);
+        }
+
+        void Share()
+        {
+            var r = Selected;
+            var card = source.SelectedIndex == 2 ? Engine.Shared.Items.First(c => c.Id == r.Id) : Card.From(r, Engine.Options.Player);
+            if (card == null) throw new InvalidOperationException("В этой записи видны не все четыре кейса.");
+            Clipboard.SetText(CardFile.Pack(new[] { card }));
+            result.Text = "Код партии скопирован. Вставь его в сообщение другу: он добавит партию в разделе «Общая база».";
         }
 
         async System.Threading.Tasks.Task Review()
@@ -313,11 +334,11 @@ namespace SnowmanHelper
             await System.Threading.Tasks.Task.Run(() =>
             {
                 h = Simulation.Run(t, Field.LayoutCount, System.Threading.CancellationToken.None);
-                replay = Simulation.Replay(r.Mask(), t) * 10;
+                replay = Simulation.Replay(r.Mask(), t) * r.Price();
             });
             if (Selected != r) return;
             result.Text = Stats.Medal(r.Moves()) + ": удачнее " + Stats.Luck(h, r.Moves()).ToString("P1") + " партий по тактике «" + t.Title + "».\n" +
-                "Потрачено " + r.Moves() * 10 + " уг., та же тактика с первого хода на этом поле: " + replay + " уг.\n" + Stats.Follow(new[] { r }) +
+                "Потрачено " + r.Moves() * r.Price() + " уг., та же тактика с первого хода на этом поле: " + replay + " уг.\n" + Stats.Follow(new[] { r }) +
                 "\nМодель: 27 405 равновероятных полей. На итог влияют и раскладка, и решения.";
         }
 

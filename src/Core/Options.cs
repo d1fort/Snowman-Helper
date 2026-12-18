@@ -15,7 +15,9 @@ namespace SnowmanHelper
         public bool[] Sounds = new bool[5];
 
         // Since 3.0
-        public bool Overlay, Snow = true;
+        public bool Overlay, Snow = true, Learn = true;
+        /// <summary>Random code that joins the shared cards of one installation. It is not linked to any account.</summary>
+        public string Player = "";
 
         public static string DefaultPath { get { return Path.Combine(Storage.Root, "settings.json"); } }
 
@@ -30,6 +32,7 @@ namespace SnowmanHelper
             Monitor = fit(Monitor, 0, 64, 0);
             Sensitivity = fit(Sensitivity, 0, 2, 1);
             if (Keys == null || Keys.Length != 6 || Keys.Any(k => k < 0 || k > 12)) Keys = new[] { 6, 7, 8, 9, 10, 11 };
+            if (Player == null || Player.Length != 32 || !Player.All(c => c >= '0' && c <= '9' || c >= 'a' && c <= 'f')) Player = "";
             if (Sounds == null || Sounds.Length != 5) Sounds = new bool[5];
         }
 

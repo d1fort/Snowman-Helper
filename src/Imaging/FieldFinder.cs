@@ -6,6 +6,8 @@ namespace SnowmanHelper
     {
         public Rectangle Box;
         public int[] Cells;
+        /// <summary>Colours of the opened cells, see Round.Tones.</summary>
+        public int[] Tones;
         public int Mode;
     }
 
@@ -44,7 +46,7 @@ namespace SnowmanHelper
         static FieldReading Read(Vision vision, Rectangle box)
         {
             var cells = vision.Read(box);
-            return cells == null ? null : new FieldReading { Box = box, Cells = cells, Mode = vision.Mode };
+            return cells == null ? null : new FieldReading { Box = box, Cells = cells, Tones = vision.Tones, Mode = vision.Mode };
         }
     }
 }

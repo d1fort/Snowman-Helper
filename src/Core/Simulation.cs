@@ -12,36 +12,36 @@ namespace SnowmanHelper
     /// </summary>
     public static class Simulation
     {
-        public static int[] Run(Tactic tactic, int n, CancellationToken token, int[] first = null, Dictionary<int, int> costs = null)
+        public static int[] Run(Tactic tactic, int n, CancellationToken token, int[] first = null, Dictionary<int, int> costs = null, Prior prior = null)
         {
             var random = new Random(39);
             var games = n == Field.LayoutCount ? Field.Layouts :
                 Enumerable.Range(0, n).Select(i => Field.Layouts[random.Next(Field.LayoutCount)]).ToList();
             var hist = new int[31];
-            Play(tactic, new int[30], games, Field.Layouts, 0, hist, token, first, costs);
+            Play(tactic, new int[30], games, Field.Layouts, 0, hist, token, first, costs, prior);
             return hist;
         }
 
         /// <summary>Histogram of the moves left until the card is closed.</summary>
-        public static int[] Forecast(int[] board, Tactic t, CancellationToken token, List<int> pool = null)
+        public static int[] Forecast(int[] board, Tactic t, CancellationToken token, List<int> pool = null, Prior prior = null)
         {
             pool = pool ?? Field.Compatible(board);
             var hist = new int[31];
-            if (pool.Count > 0) Play(t, (int[])board.Clone(), pool, pool, 0, hist, token, null, null);
+            if (pool.Count > 0) Play(t, (int[])board.Clone(), pool, pool, 0, hist, token, null, null, prior);
             return hist;
         }
 
         static void Play(Tactic t, int[] b, List<int> games, List<int> possible, int depth, int[] hist,
-            CancellationToken token, int[] first, Dictionary<int, int> costs)
+            CancellationToken token, int[] first, Dictionary<int, int> costs, Prior prior)
         {
             token.ThrowIfCancellationRequested();
             if (b.Count(Field.IsCase) == Field.Cases)
             {
-                hist[depth] += games.Count;
+                hist[depth] += prior == null ? games.Count : (int)prior.Sum(games);
                 if (costs != null) foreach (int m in games) costs[m] = depth;
                 return;
             }
-            int k = new Solver(b, t, possible).Best;
+            int k = new Solver(b, t, possible, 0, prior).Best;
             if (k < 0 || b[k] != 0) throw new InvalidOperationException("Нет допустимого хода.");
             foreach (var group in games.GroupBy(m => Field.Outcome(m, k) + 1))
             {
@@ -49,7 +49,7 @@ namespace SnowmanHelper
                 bool hit = Field.IsCase(group.Key);
                 if (first != null && hit) first[depth + 1] += group.Count();
                 Play(t, b, group.ToList(), possible.FindAll(m => Field.Outcome(m, k) + 1 == group.Key),
-                    depth + 1, hist, token, hit ? null : first, costs);
+                    depth + 1, hist, token, hit ? null : first, costs, prior);
                 b[k] = 0;
             }
         }

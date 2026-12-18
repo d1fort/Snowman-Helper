@@ -25,21 +25,6 @@ namespace SnowmanHelper
             return false;
         }
 
-        /// <summary>
-        /// Two-sided binomial test: the doubled smaller tail, summed away from the mean
-        /// and started in log space so that long histories do not underflow.
-        /// </summary>
-        public static double Tail(int n, int k, double p)
-        {
-            if (n == 0) return 1;
-            if (k < n * p) { k = n - k; p = 1 - p; }
-            double log = k * Math.Log(p) + (n - k) * Math.Log(1 - p);
-            for (int j = 1; j <= Math.Min(k, n - k); j++) log += Math.Log((n - j + 1.0) / j);
-            double mass = Math.Exp(log), sum = mass;
-            for (int j = k; j < n && mass > 0; j++) { mass *= (n - j) * p / ((j + 1) * (1 - p)); sum += mass; }
-            return Math.Min(1, 2 * sum);
-        }
-
         public static int Streak(IEnumerable<Round> rounds, Func<int, bool> match)
         {
             int best = 0, run = 0;
@@ -71,31 +56,6 @@ namespace SnowmanHelper
                 a.Length, a.Sum(r => 10 * r.Moves()), a.Average(r => 10 * r.Moves()), a.Min(r => r.Moves()), tracked / 60,
                 masks.Count(Adjacent) / (double)a.Length, masks.Count(m => (m & Corners) != 0) / (double)a.Length,
                 masks.Length - masks.Distinct().Count());
-        }
-
-        public static string Patterns(Round[] a)
-        {
-            int n = a.Length;
-            if (n == 0) return "Пока нет завершённых карточек.";
-            var masks = a.Select(r => r.Mask()).ToArray();
-            var cells = Enumerable.Range(0, Field.Cells).Select(i => new { Id = i, K = masks.Count(m => (m & 1 << i) != 0) })
-                .OrderByDescending(x => x.K).ToArray();
-            var high = cells.First();
-            var low = cells.Last();
-            int near = masks.Count(Adjacent);
-            double expected = Field.Layouts.Count(Adjacent) / (double)Field.LayoutCount;
-            var flags = cells.Where(x => Tail(n, x.K, 4.0 / 30) * 31 < .05).Select(x => Field.Name(x.Id)).ToList();
-            if (Tail(n, near, expected) * 31 < .05) flags.Add("соседство");
-            var top = masks.GroupBy(m => m).OrderByDescending(g => g.Count()).First();
-            string repeat = top.Count() < 2 ? "без повторений" :
-                string.Join(" ", Enumerable.Range(0, Field.Cells).Where(i => (top.Key & 1 << i) != 0).Select(Field.Name)) + "  × " + top.Count();
-            return string.Format("Чаще всего  {0}  ·  {1}/{2}  ({3:P1})\nРеже всего  {4}  ·  {5}/{2}  ({6:P1})\n\n" +
-                "Соседние кейсы  {7:P1}, по модели {8:P1}\nПовторов полей  {9}\nСамая частая повторная раскладка: {10}\n\n{11}\n\n" +
-                "Проверены 30 клеток и соседство: двусторонний биномиальный тест, поправка Бонферрони, общий порог 5%. " +
-                "Неполный журнал и ошибки распознавания могут исказить результат. Прошлые партии не меняют подсказки.",
-                Field.Name(high.Id), high.K, n, (double)high.K / n, Field.Name(low.Id), low.K, (double)low.K / n,
-                (double)near / n, expected, n - masks.Distinct().Count(), repeat,
-                flags.Count == 0 ? "Значимых отклонений не обнаружено." : "Есть отклонения от модели: " + string.Join(", ", flags) + ".");
         }
 
         public static string Records(Round[] a)

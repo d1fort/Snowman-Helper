@@ -42,7 +42,11 @@ namespace SnowmanHelper
 
         public readonly Options Options;
         public readonly Library Library;
-        public readonly Journal Journal;
+        public readonly Journal Journal, Snowman;
+        public readonly SharedCards Shared;
+        /// <summary>Null until the first analysis is ready.</summary>
+        public Insight Insight { get; private set; }
+        CancellationTokenSource study;
 
         public Tactic Active { get; private set; }
         /// <summary>Last confirmed field. It stays visible while the next frame is being verified.</summary>
@@ -71,9 +75,13 @@ namespace SnowmanHelper
         public event Action<Sound> Signal = delegate { };
         /// <summary>A closed Turbo card and the titles of new achievements.</summary>
         public event Action<Round, string[]> Closed = delegate { };
+        /// <summary>Patterns were checked again.</summary>
+        public event Action Studied = delegate { };
 
-        public Engine(Options options, Library library, Journal journal)
+        public Engine(Options options, Library library, Journal journal, Journal snowman, SharedCards shared)
         {
+            Snowman = snowman;
+            Shared = shared;
             Options = options;
             Library = library;
             Journal = journal;
@@ -84,7 +92,7 @@ namespace SnowmanHelper
             timer.Tick += (s, e) => Scan();
         }
 
-        public void Start() { timer.Start(); Task.Run(() => Book.Count); }
+        public void Start() { timer.Start(); Task.Run(() => Book.Count); Study(); }
 
         public void Stop() { timer.Stop(); generation++; }
         public void Refresh() { Changed(); }
@@ -94,6 +102,7 @@ namespace SnowmanHelper
             disposed = true;
             timer.Stop();
             prediction?.Cancel();
+            study?.Cancel();
         }
 
         public static Screen[] Screens() { return Screen.AllScreens.OrderByDescending(s => s.Primary).ToArray(); }
@@ -331,7 +340,7 @@ namespace SnowmanHelper
             {
                 Mode = mode;
                 Show(data);
-                if (Result.Total > 0 && !Corrected) Record(data);
+                if (Result.Total > 0 && !Corrected) Record(data, read.Tones);
                 else Forget();
                 Feedback();
                 changed = true;
@@ -403,12 +412,13 @@ namespace SnowmanHelper
         {
             if (mode >= 0) Mode = mode;
             Board = data;
-            Result = new Solver(data, Active);
+            var prior = Prior();
+            Result = new Solver(data, Active, null, 0, prior);
             Status = Result.Found == Field.Cases ? "Карточка закрыта" : Result.Total == 0 ? "Рамки не сходятся" : "Поле найдено";
-            Predict();
+            Predict(prior);
         }
 
-        async void Predict()
+        async void Predict(Prior prior)
         {
             prediction?.Cancel();
             Forecast = null;
@@ -427,7 +437,7 @@ namespace SnowmanHelper
                     var list = new List<int> { best };
                     for (int excluded = 1 << best; list.Count < 3; excluded |= 1 << list[list.Count - 1])
                     {
-                        var next = new Solver(board, tactic, null, excluded);
+                        var next = new Solver(board, tactic, null, excluded, prior);
                         if (next.Best < 0) break;
                         list.Add(next.Best);
                     }
@@ -436,7 +446,7 @@ namespace SnowmanHelper
                 if (token.IsCancellationRequested) return;
                 Picks = picks;
                 Changed();
-                var hist = await Task.Run(() => Simulation.Forecast(board, tactic, token), token);
+                var hist = await Task.Run(() => Simulation.Forecast(board, tactic, token, null, prior), token);
                 if (token.IsCancellationRequested) return;
                 Forecast = hist;
                 Changed();
@@ -455,20 +465,26 @@ namespace SnowmanHelper
         /// <summary>The window calls this after the current advice has really been drawn.</summary>
         public void MarkShown()
         {
-            if (Board == null || Mode != 2 || Result == null || Result.Best < 0 || Corrected) return;
+            if (Board == null || Mode == 0 || Result == null || Result.Best < 0 || Corrected) return;
             shownBoard = Board;
             shownMove = Result.Best;
         }
 
         void Forget() { shownBoard = null; shownMove = -1; }
 
-        void Record(int[] data)
+        Journal Pages { get { return Mode == 1 ? Snowman : Journal; } }
+
+        void Record(int[] data, int[] tones)
         {
-            var r = Journal.Current;
+            var r = Pages.Current;
             bool valid = shownBoard != null &&
                 (shownBoard.All(x => x == 0) || r != null && !r.Complete && !r.Estimated && shownBoard.SequenceEqual(r.Last())) &&
                 shownBoard.Where((v, i) => v != data[i]).Count() == 1;
-            Journal.Observe(data, Mode, Active, valid ? shownMove : -1, valid);
+            foreach (var journal in new[] { Journal, Snowman })
+            {
+                journal.Observe(data, Mode, Active, valid ? shownMove : -1, valid);
+                journal.Paint(data, tones);
+            }
             Forget();
             Journal.Runs.Current?.Count(Journal);
             if (Result.Found == Field.Cases) Rate();
@@ -476,9 +492,55 @@ namespace SnowmanHelper
 
         public Round[] Chronicle() { return Journal.Closed().OrderBy(r => r.Time).ToArray(); }
 
+        // ---- Shared cards and patterns ----
+
+        public Card[] OwnCards()
+        {
+            if (Options.Player == "")
+            {
+                Options.Player = Guid.NewGuid().ToString("N");
+                SaveOptions();
+            }
+            return Journal.Items.Concat(Snowman.Items).Select(r => Card.From(r, Options.Player)).Where(c => c != null).OrderBy(c => c.Time, StringComparer.Ordinal).ToArray();
+        }
+
+        public int AddShared(IEnumerable<Card> cards)
+        {
+            int added = Shared.Add(cards, OwnCards());
+            if (added > 0) Study();
+            return added;
+        }
+
+        /// <summary>Learned weights for the current tactic, or null.</summary>
+        Prior Prior() { return Options.Learn && Active.Policy == Tactic.BookPolicy && Insight != null ? Insight.Prior : null; }
+        public bool Learned { get { return Prior() != null; } }
+
+        /// <summary>Checks all cards again in the background.</summary>
+        public async void Study()
+        {
+            study?.Cancel();
+            var source = study = new CancellationTokenSource();
+            var token = source.Token;
+            try
+            {
+                var cards = OwnCards().Concat(Shared.Items).ToArray();
+                var result = await Task.Run(() => Insight.Study(cards, token), token);
+                if (token.IsCancellationRequested) return;
+                Insight = result;
+                Studied();
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { Log.Error("study", ex); }
+            finally
+            {
+                if (study == source) study = null;
+                source.Dispose();
+            }
+        }
+
         async void Rate()
         {
-            var r = Journal.Current;
+            var r = Pages.Current;
             Medal = Finish = "";
             if (r == null || !r.Complete)
             {
@@ -486,9 +548,12 @@ namespace SnowmanHelper
                 return;
             }
             Medal = Stats.Medal(r.Moves());
-            Finish = r.Moves() * 10 + " уг.  ·  " + r.Moves() + " ходов";
+            Finish = r.Moves() * r.Price() + " уг.  ·  " + r.Moves() + " ходов";
             if (rated == r) return;
             rated = r;
+            Study();
+            // Achievements and records belong to Turbo.
+            if (Mode == 1) return;
             var all = Chronicle();
             var before = Stats.Achievements(all.Where(x => x != r).ToArray());
             var fresh = Stats.Achievements(all).Where((a, i) => a.Done && !before[i].Done).Select(a => a.Title).ToArray();
@@ -513,7 +578,7 @@ namespace SnowmanHelper
             else if (Result.Found == Field.Cases)
             {
                 Signal(Sound.Final);
-                var r = Journal.Current;
+                var r = Mode == 1 ? null : Journal.Current;
                 if (r != null && r.Complete && !Journal.Items.Any(x => x != r && x.Complete && x.Moves() <= r.Moves())) Signal(Sound.Record);
             }
             else if (Result.Best >= 0 && Result.Hits[Result.Best] == Result.Total) Signal(Sound.Sure);
@@ -525,6 +590,7 @@ namespace SnowmanHelper
         {
             if (Result == null || Result.Best < 0) return "";
             string r = Result.Reason;
+            if (Learned) return "С учётом закономерности из собранных партий";
             if (Result.Hits[Result.Best] == Result.Total) return "Кейс при любом расположении";
             if (r.StartsWith("Этап")) return "Очередная точка выбранной схемы";
             if (r.StartsWith("Поиск рядом")) return "Рамке ещё нужен соседний кейс";

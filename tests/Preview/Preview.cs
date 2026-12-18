@@ -53,7 +53,13 @@ namespace SnowmanHelper
             var library = new Library();
             var journal = new Journal(Journal.DefaultPath);
             Fill(journal, library.Current(), 46);
-            var engine = new Engine(options, library, journal);
+            var snowman = new Journal(Journal.SnowmanPath, 1);
+            Fill(snowman, library.Current(), 14, 1, 21);
+            var engine = new Engine(options, library, journal, snowman, new SharedCards(SharedCards.DefaultPath));
+            var friend = new Journal(null);
+            Fill(friend, library.Current(), 120, 2, 9);
+            Check("friend's cards are added", engine.AddShared(friend.Items.Select(r => Card.From(r, new string('f', 32)))) == 120);
+            Wait(() => engine.Insight != null && engine.Insight.Cards == 180);
 
             // ---- Panel ----
             var hud = new HudWindow(engine);
@@ -91,7 +97,7 @@ namespace SnowmanHelper
 
             // ---- Center ----
             var center = new CenterWindow(engine, hud, new Backups(data));
-            foreach (string name in new[] { "Статистика", "Повторы", "Аналитика", "Тактики", "Сравнение", "Сессии", "Угольки", "Настройки" })
+            foreach (string name in new[] { "Статистика", "Повторы", "Аналитика", "Общая база", "Тактики", "Сравнение", "Сессии", "Угольки", "Настройки" })
             {
                 center.Open(name);
                 Shot(center, "center-" + name);
@@ -105,9 +111,15 @@ namespace SnowmanHelper
             Wait(() => Texts(center).Any(s => s.Contains("На этом же поле")));
             Shot(center, "center-Повторы-разбор");
 
+            foreach (int i in new[] { 1, 2 })
+            {
+                All<ComboBox>(center).First(x => x.Items.Contains("Общая база")).SelectedIndex = i;
+                Pump();
+                Check("replays, source " + i, All<ListBox>(center).First(x => !(x.Parent is ComboBox)).Items.Count == (i == 1 ? 14 : 120));
+            }
+            Shot(center, "center-Повторы-общие");
+
             center.Open("Аналитика");
-            Press(center, "Закономерности");
-            Check("patterns", Texts(center).Any(s => s.Contains("Бонферрони")));
             Press(center, "Тактики на моих полях");
             Wait(() => Texts(center).Any(s => s.StartsWith("Сколько угольков")));
             Check("own fields", true);
@@ -158,14 +170,14 @@ namespace SnowmanHelper
             return b;
         }
 
-        static void Fill(Journal journal, Tactic tactic, int cards)
+        static void Fill(Journal journal, Tactic tactic, int cards, int mode = 2, int seed = 5)
         {
-            var random = new Random(5);
+            var random = new Random(seed);
             for (int n = 0; n < cards; n++)
             {
                 int layout = Field.Layouts[random.Next(Field.Layouts.Count)];
                 var b = new int[30];
-                journal.Observe(b, 2, tactic, -1);
+                journal.Observe(b, mode, tactic, -1);
                 int found = 0;
                 while (found < 4)
                 {
@@ -173,7 +185,7 @@ namespace SnowmanHelper
                     b = (int[])b.Clone();
                     b[best] = 1 + Field.Outcome(layout, best);
                     if (Field.IsCase(b[best])) found++;
-                    journal.Observe(b, 2, tactic, best, true);
+                    journal.Observe(b, mode, tactic, best, true);
                 }
                 journal.Current.Time = DateTime.Now.AddHours(-9 * (cards - n));
             }

@@ -83,12 +83,37 @@ namespace SnowmanHelper
                         using (var b = Make(source, v)) One(part, v.Name, Shot.FromBitmap(b), check);
                     foreach (var v in variants.Where(v => v.Jpeg == 0))
                         using (var b = Make(source, v)) Framed(part, v.Name, b, check);
+                    if (part[0] == "turbo")
+                        foreach (var v in variants.Where(v => v.Jpeg == 0 && v.Gain == 1))
+                            using (var b = Make(source, v)) GreyBorder(v.Name, b, check);
                     Digits(part[0], Shot.FromBitmap(source), check);
                 }
             }
             var blank = new Bitmap(1920, 1080);
             using (var g = Graphics.FromImage(blank)) g.Clear(Color.DarkBlue);
             check(new Vision(Shot.FromBitmap(blank)).Find().IsEmpty, "plain blue screen is not a field");
+        }
+
+        /// <summary>The only red item on the screenshot has a red border. Here the same border becomes grey.</summary>
+        static void GreyBorder(string name, Bitmap image, Action<bool, string> check)
+        {
+            var field = new FieldFinder().Search(Shot.FromBitmap(image), 1);
+            if (field == null) return;
+            double pitch = field.Box.Width / 782.0 * 132;
+            int left = field.Box.X + (int)(2 * pitch), top = field.Box.Y + (int)(3 * pitch), size = (int)(pitch * 122 / 132);
+            using (var b = (Bitmap)image.Clone())
+            {
+                for (int y = 0; y < size; y++)
+                    for (int x = 0; x < size; x++)
+                    {
+                        if (Math.Min(Math.Min(x, size - 1 - x), Math.Min(y, size - 1 - y)) > size / 17) continue;
+                        var c = b.GetPixel(left + x, top + y);
+                        if (c.R > 160 && c.G < 130) b.SetPixel(left + x, top + y, Color.FromArgb(150, 150, 150));
+                    }
+                var again = new FieldFinder().Search(Shot.FromBitmap(b), 1);
+                string got = again == null ? "-" : again.Tones[20].ToString();
+                check(got == "3", "turbo, grey border on red, " + name + ": " + got);
+            }
         }
 
         static void One(string[] part, string name, Shot shot, Action<bool, string> check)
@@ -112,6 +137,11 @@ namespace SnowmanHelper
                 coins = Balance.Read(shot.Crop(area), read.Box.Width / 782.0);
             }
             string want = part[1] + " " + part[2] + " " + part[3], got = (read == null ? 0 : read.Mode) + " " + coins + " " + board;
+            if (part[0] == "turbo")
+            {
+                string tones = read == null ? "-" : string.Concat(read.Tones);
+                check(tones == "620000070100000000104010000000", part[0] + ", colours, " + name + ": " + tones);
+            }
             check(got == want, string.Format("{0}, {1}: {2:F0} ms{3}", part[0], name, times.OrderBy(t => t).ElementAt(2), got == want ? "" : "   got " + got));
         }
 

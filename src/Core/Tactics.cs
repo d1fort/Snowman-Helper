@@ -13,8 +13,8 @@ namespace SnowmanHelper
         public static readonly string[] Policies =
         {
             "Стандартный расчёт с весом информации", "Экономная · ценность информации", "Агрессивная · шанс кейса",
-            "Сбалансированная · учёт худшего исхода", "Умная 3.0 · два хода вперёд", "Адаптивная · смена алгоритма",
-            "Умная 4.0 · дерево решений"
+            "Сбалансированная · учёт худшего исхода", "Два хода вперёд", "Адаптивная · смена алгоритма",
+            "Умная · дерево решений"
         };
 
         public string Title { get; set; }
@@ -110,13 +110,18 @@ namespace SnowmanHelper
 
     public sealed class Library
     {
-        public const string Recommended = "Умная 4.0";
+        public const string Recommended = "Умная";
+        /// <summary>Tactics of older versions and what replaces them.</summary>
+        static readonly Dictionary<string, string> renamed = new Dictionary<string, string>
+        {
+            { "Сначала 6 точек", "Схема · A3 → B1" }, { "По вероятности", Recommended }, { "Умная 2.0", Recommended }, { "Агрессивная", Recommended },
+            { "Сбалансированная", Recommended }, { "Умная 3.0", Recommended }, { "Умная 4.0", Recommended }
+        };
         static readonly Tactic[] builtIn;
         static readonly string[] tips =
         {
-            "Сразу проверяет соседей рамки, быстрый первый кейс", "Сначала все шесть точек", "Учитывает шанс и пользу рамки",
-            "Ищет самый вероятный кейс", "Просчитывает концовку", "Оценивает полезность рамки", "Приоритет шансу кейса",
-            "Учитывает худший исход", "Смотрит на два хода вперёд", "Меняет расчёт по ситуации", "Рекомендуем: готовое дерево решений"
+            "Рекомендуем: самый низкий расход угольков", "Меняет расчёт по ситуации", "Оценивает полезность рамки",
+            "Шесть точек по порядку, быстрый первый кейс"
         };
 
         public List<Tactic> Custom { get; set; }
@@ -126,27 +131,21 @@ namespace SnowmanHelper
         {
             var classic = new Tactic { Title = "Схема · A3 → B1" };
             classic.Stages[0].AddRange(new[] { 12, 1, 9, 17, 20, 28 });
-            var strict = classic.Copy();
-            strict.Title = "Сначала 6 точек";
-            strict.Sure = strict.Immediate = strict.Skip = false;
             builtIn = new[]
             {
-                classic, strict,
-                new Tactic { Title = "Умная", Immediate = false },
-                new Tactic { Title = "По вероятности", Immediate = false, Probability = true },
-                new Tactic { Title = "Умная 2.0", Immediate = false, Deep = true, Weight = 145 },
-                new Tactic { Title = "Экономная", Immediate = false, Policy = 1, Weight = 150, Deep = true },
-                new Tactic { Title = "Агрессивная", Immediate = false, Policy = 2, Weight = 12 },
-                new Tactic { Title = "Сбалансированная", Immediate = false, Policy = 3, Weight = 100, Deep = true },
-                new Tactic { Title = "Умная 3.0", Immediate = false, Policy = 4, Deep = true },
+                new Tactic { Title = Recommended, Immediate = false, Policy = Tactic.BookPolicy, Deep = true },
                 new Tactic { Title = "Адаптивная", Immediate = false, Policy = 5, Deep = true },
-                new Tactic { Title = Recommended, Immediate = false, Policy = Tactic.BookPolicy, Deep = true }
+                new Tactic { Title = "Экономная", Immediate = false, Policy = 1, Weight = 150, Deep = true },
+                classic
             };
         }
 
         public Library() { Custom = new List<Tactic>(); Active = Recommended; }
 
         public static Tactic[] Defaults() { return builtIn.Select(t => t.Copy()).ToArray(); }
+        public static Tactic Best() { return builtIn[0].Copy(); }
+        /// <summary>Built in now or in an older version.</summary>
+        public static bool IsKnown(string title) { return IsBuiltIn(title) || renamed.ContainsKey(title) || title == "Умная 1.0"; }
         public static bool IsBuiltIn(string title) { return builtIn.Any(t => Same(t.Title, title)); }
         public static bool Same(string a, string b) { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
         public static string DefaultPath { get { return Path.Combine(Storage.Root, "tactics.json"); } }
@@ -158,7 +157,7 @@ namespace SnowmanHelper
         }
 
         public List<Tactic> All() { return Defaults().Concat(Custom).ToList(); }
-        public Tactic Current() { return All().FirstOrDefault(t => t.Title == Active) ?? builtIn.Last().Copy(); }
+        public Tactic Current() { return All().FirstOrDefault(t => t.Title == Active) ?? Best(); }
 
         /// <summary>Favourites first, then the recommended tactic, then folders.</summary>
         public List<Tactic> Sorted()
@@ -213,6 +212,8 @@ namespace SnowmanHelper
                 good.Add(t);
             }
             lib.Custom = good;
+            string now;
+            if (lib.Active != null && !good.Any(t => t.Title == lib.Active) && renamed.TryGetValue(lib.Active, out now)) lib.Active = now;
             if (good.Count < source.Count)
                 warning = "Не удалось прочитать тактик: " + (source.Count - good.Count) + ". Исходник сохранён как " + Storage.Quarantine(path) + ".";
             return lib;

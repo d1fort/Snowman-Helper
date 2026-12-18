@@ -24,13 +24,15 @@ namespace SnowmanHelper
             return value;
         }
 
-        public static void Write(string path, object value)
+        public static void Write(string path, object value) { WriteText(path, Serialize(value)); }
+
+        public static void WriteText(string path, string text)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                File.WriteAllText(temp, Serialize(value));
+                File.WriteAllText(temp, text);
                 if (File.Exists(path)) File.Replace(temp, path, null); else File.Move(temp, path);
             }
             finally { if (File.Exists(temp)) File.Delete(temp); }

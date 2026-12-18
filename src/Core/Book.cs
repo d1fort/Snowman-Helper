@@ -111,9 +111,9 @@ namespace SnowmanHelper
 
         static long Exact(int[] board, List<int> pool)
         {
-            int misses;
+            long misses;
             int left = Field.Cases - board.Count(Field.IsCase);
-            Planning.Exact(pool, Closed(board), out misses);
+            Planning.Exact(pool, Closed(board), null, out misses);
             return (long)left * pool.Count + misses;
         }
 

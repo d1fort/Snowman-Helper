@@ -25,6 +25,13 @@ namespace SnowmanHelper
         public List<Frame> Steps { get; set; }
         public bool Complete { get; set; }
         public bool Estimated { get; set; }
+        /// <summary>1 Snowman, 0 and 2 Turbo. Records of older versions have no mode.</summary>
+        public int Mode { get; set; }
+        /// <summary>
+        /// Colours of thirty cells: background * 3 + border, where 0 is grey, 1 red and 2 gold. A dot means a closed cell.
+        /// The game opens the whole field after the fourth case, so a finished card usually has all of them.
+        /// </summary>
+        public string Tones { get; set; }
 
         public Round() { Steps = new List<Frame>(); Id = Guid.NewGuid().ToString("N"); }
 
@@ -35,8 +42,12 @@ namespace SnowmanHelper
         public string Strategy()
         {
             var a = Steps.Select(x => x.Plan).Distinct().ToArray();
-            return a.Length == 1 ? a[0] : "Разные тактики";
+            if (a.Length != 1) return "Разные тактики";
+            // Version 2 had another tactic with the same name.
+            if (a[0] == Library.Recommended && Rules != null && Rules.Policy != Tactic.BookPolicy) return "Умная 1.0";
+            return a[0] == "Умная 4.0" ? Library.Recommended : a[0];
         }
+        public int Price() { return Mode == 1 ? 1 : 10; }
 
         public override string ToString()
         {
@@ -115,20 +126,23 @@ namespace SnowmanHelper
         }
     }
 
-    /// <summary>History of Turbo cards. The ordinary Snowman mode is not recorded.</summary>
+    /// <summary>History of one lottery mode: 1 Snowman, 2 Turbo.</summary>
     public sealed class Journal
     {
         readonly string path;
+        readonly int kind;
         public List<Round> Items = new List<Round>();
         public Round Current;
         public readonly Sessions Runs;
         public string Error = "";
 
         public static string DefaultPath { get { return Path.Combine(Storage.Root, "Turbo"); } }
+        public static string SnowmanPath { get { return Path.Combine(Storage.Root, "Snowman"); } }
 
-        public Journal(string folder)
+        public Journal(string folder, int mode = 2)
         {
             path = folder;
+            kind = mode;
             Runs = new Sessions(folder == null ? null : folder + "Sessions");
             Error = Runs.Error;
             if (path == null) return;
@@ -181,7 +195,7 @@ namespace SnowmanHelper
         public void Observe(int[] b, int mode, Tactic t, int advice, bool displayed = false)
         {
             int opened = b.Count(x => x != 0), found = b.Count(Field.IsCase);
-            if (mode == 1 || opened == 0) { Current = null; return; }
+            if (mode != 0 && mode != kind || opened == 0) { Current = null; return; }
             if (Current != null && Current.Last().SequenceEqual(b)) return;
             if (mode == 0 && (Current == null || opened < 28)) return;
 
@@ -195,8 +209,8 @@ namespace SnowmanHelper
             }
             if (Current == null)
             {
-                if (flood || mode != 2 || found >= Field.Cases) return;
-                Current = new Round { Rules = t.Copy() };
+                if (flood || mode != kind || found >= Field.Cases) return;
+                Current = new Round { Rules = t.Copy(), Mode = kind };
                 Items.Insert(0, Current);
             }
 
@@ -223,7 +237,7 @@ namespace SnowmanHelper
             r.Steps.Add(new Frame
             {
                 SessionId = Runs.ActiveId,
-                Paid = changed.Count * 10,
+                Paid = changed.Count * r.Price(),
                 Displayed = displayed && single && !r.Estimated && advice >= 0,
                 Seen = r.Time,
                 Cells = (int[])b.Clone(),
@@ -231,6 +245,18 @@ namespace SnowmanHelper
                 Move = single ? changed[0] : -1,
                 Advice = single && (r.Steps.Count > 0 || opened == 1) ? advice : -1
             });
+            Store(r);
+        }
+
+        /// <summary>Adds the colours seen on the screen to the current card, also after it was closed.</summary>
+        public void Paint(int[] board, int[] tones)
+        {
+            var r = Current;
+            if (r == null || r.Steps.Count == 0 || r.Last().Where((v, i) => v != 0 && v != board[i]).Any()) return;
+            var old = r.Tones ?? new string('.', Field.Cells);
+            var now = new string(Enumerable.Range(0, Field.Cells).Select(i => board[i] == 0 ? old[i] : (char)('0' + tones[i])).ToArray());
+            if (now == r.Tones) return;
+            r.Tones = now;
             Store(r);
         }
     }

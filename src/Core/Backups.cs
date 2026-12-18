@@ -9,7 +9,7 @@ namespace SnowmanHelper
     /// <summary>Verified copies of the user's data folder. Restoring keeps the replaced files.</summary>
     public sealed class Backups
     {
-        static readonly string[] Names = { "settings.json", "tactics.json", "window.txt", "Turbo", "TurboSessions" };
+        static readonly string[] Names = { "settings.json", "tactics.json", "window.txt", "Turbo", "TurboSessions", "Snowman", "shared.txt" };
         public readonly string Root, Folder;
 
         public Backups(string root) { Root = root; Folder = Path.Combine(root, "Backups"); }

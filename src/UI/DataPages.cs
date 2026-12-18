@@ -24,8 +24,7 @@ namespace SnowmanHelper
             days.Width = 140;
             own = Ui.Async("Тактики на моих полях", Own);
             heat.Tip = i => sample.Length == 0 ? null : Field.Name(i) + ": кейс в " + Hits(i) + " из " + sample.Length + " карточек. Ожидаемая частота 13,3%.";
-            var tools = Ui.Wrap(days.Gap(0, 0, 8, 8), Ui.Button("Рекорды", () => Text(Stats.Records(sample))).Gap(0, 0, 8, 8),
-                Ui.Button("Закономерности", () => Text(Stats.Patterns(sample))).Gap(0, 0, 8, 8), own.Gap(0, 0, 8, 8),
+            var tools = Ui.Wrap(days.Gap(0, 0, 8, 8), Ui.Button("Рекорды", () => Text(Stats.Records(sample))).Gap(0, 0, 8, 8), own.Gap(0, 0, 8, 8),
                 Ui.Button("CSV", Export).Gap(0, 0, 8, 8), Ui.Button("Новый журнал", Archive).Gap(0, 0, 8, 8));
             var charts = Ui.Columns("auto 14 *",
                 Ui.Card(Ui.Stack(Ui.Title("Где были кейсы"), heat)), null,

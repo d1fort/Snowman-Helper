@@ -68,7 +68,7 @@ namespace SnowmanHelper
             var options = Options.Load(Options.DefaultPath, out optionsWarning);
             var library = Library.Load(Library.DefaultPath, out libraryWarning);
             Theme.Apply(options);
-            engine = new Engine(options, library, new Journal(Journal.DefaultPath));
+            engine = new Engine(options, library, new Journal(Journal.DefaultPath), new Journal(Journal.SnowmanPath, 1), new SharedCards(SharedCards.DefaultPath));
             hud = new HudWindow(engine);
             app.MainWindow = hud;
             var overlay = new OverlayWindow(engine);

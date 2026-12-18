@@ -24,6 +24,8 @@ namespace SnowmanHelper
         /// <summary>Number of cells accepted by the last or the best failed attempt.</summary>
         public int Partial { get; private set; }
         public Rectangle Candidate { get; private set; }
+        /// <summary>Colours of the opened cells, see Round.Tones. Set by <see cref="Read"/>.</summary>
+        public int[] Tones { get; private set; }
         int accepted;
 
         public Vision(Shot shot) { w = shot.Width; h = shot.Height; px = shot.Data; }
@@ -159,13 +161,25 @@ namespace SnowmanHelper
 
         struct Counts
         {
-            public int Violet, Light, Blue, Gold, Brown, Tag, Frame, Red, Inner;
+            public int Violet, Light, Blue, Gold, Brown, Tag, Frame, Red, Inner, RedBack, RedRim, RedLight;
             public int Rim, RimPixels, Base, BasePixels, GoldInside;
+        }
+
+        readonly int[] rim = new int[256];
+
+        /// <summary>A red background shows through the gaps of a dashed border, so only brighter pixels belong to the border.</summary>
+        int Dashes(Counts c)
+        {
+            if (c.RedBack <= 1250) return c.RedRim;
+            int sum = 0;
+            for (int r = Math.Min(250, c.RedLight * 27 / (c.RedBack * 20)); r < 256; r++) sum += rim[r];
+            return sum;
         }
 
         Counts Measure(int left, int top, double dx, double dy)
         {
             var c = new Counts();
+            Array.Clear(rim, 0, rim.Length);
             for (int y = 0; y < 122; y++)
             {
                 int yy = top + (int)(y * dy);
@@ -190,6 +204,7 @@ namespace SnowmanHelper
                     {
                         if (r > 174 && g < 116 && b < 142) c.Red++;
                         if (gold) c.Gold++;
+                        if (r > 120 && r > g * 1.45 && r > b * 1.25 && g < b * 1.25) { c.RedRim++; rim[r]++; }
                         if (r > 145 && g < 128 && b < 145 || r > 130 && Math.Abs(r - g) < 22 && Math.Abs(g - b) < 22) c.Frame++;
                     }
                     if (d >= 7 && d <= 12 && gold) c.GoldInside++;
@@ -197,6 +212,7 @@ namespace SnowmanHelper
                     {
                         if (b > r + 19 && b > g + 14 && b > 55) c.Blue++;
                         if (r > g + 22 && g > b + 10 && r > 68) c.Brown++;
+                        if (r > g * 1.45 && r > b * 1.3 && r > 45 && g < b * 1.25) { c.RedBack++; c.RedLight += r; }
                     }
                     if (y >= 94 && y <= 114 && x > 86 && x <= 115 && r > 180 && g > 180 && b > 180) c.Tag++;
                 }
@@ -214,6 +230,7 @@ namespace SnowmanHelper
             double dx = box.Width / 782.0, dy = box.Height / 650.0;
             int blueNeed = Sensitivity == 0 ? 2670 : Sensitivity == 2 ? 2060 : 2420, tagNeed = Sensitivity == 0 ? 74 : Sensitivity == 2 ? 40 : 55;
             var s = new int[Field.Cells];
+            Tones = new int[Field.Cells];
             for (int i = 0; i < Field.Cells; i++)
             {
                 accepted = i;
@@ -230,6 +247,7 @@ namespace SnowmanHelper
                 // A glowing case background is gold as well; a real border is gold only at the edge.
                 bool border = c.Gold >= 35 && !(c.GoldInside > c.Gold && c.Frame >= 55);
                 s[i] = (c.Brown > 1250 ? 3 : 1) + (border ? 1 : 0);
+                Tones[i] = (c.Brown > 1250 ? 6 : c.RedBack > 1250 ? 3 : 0) + (border ? 2 : Dashes(c) > 350 ? 1 : 0);
             }
             accepted = Field.Cells;
             Mode = turbo >= 3 && turbo > normal * 3 ? 2 : normal >= 3 && normal > turbo * 3 ? 1 : 0;
@@ -241,8 +259,8 @@ namespace SnowmanHelper
         {
             double dx = box.Width / 782.0, dy = box.Height / 650.0;
             var c = Measure(box.Left + (int)Math.Round(i % 6 * 132 * dx), box.Top + (int)Math.Round(i / 6 * 132 * dy), dx, dy);
-            return string.Format("{0} blue {1} brown {2} tag {3} gold {4} inside {5} frame {6} red {7} inner {8}",
-                Field.Name(i), c.Blue, c.Brown, c.Tag, c.Gold, c.GoldInside, c.Frame, c.Red, c.Inner);
+            return string.Format("{0} blue {1} brown {2} tag {3} gold {4} inside {5} frame {6} red {7} inner {8} redback {9} redrim {10}",
+                Field.Name(i), c.Blue, c.Brown, c.Tag, c.Gold, c.GoldInside, c.Frame, c.Red, c.Inner, c.RedBack, Dashes(c));
         }
     }
 }

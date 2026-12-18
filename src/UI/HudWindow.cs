@@ -316,7 +316,7 @@ namespace SnowmanHelper
             menu.Items.Add(Ui.Item("Найти поле", engine.ResetArea));
             menu.Items.Add(Ui.Item("Состояние распознавания", () => Dialog.Show(this,
                 "Поле: " + (engine.Region.IsEmpty ? "не найдено" : engine.Region.Width + " × " + engine.Region.Height + ", слева " + engine.Region.X + ", сверху " + engine.Region.Y) +
-                "\nСовпавших кадров: " + engine.Stable + "\nРежим: " + ModeName() + "\nВариантов: " + (engine.Result == null ? "—" : engine.Result.Total.ToString("N0")),
+                "\nСовпавших кадров: " + engine.Stable + "\nРежим: " + ModeName() + "\nВариантов: " + (engine.Result == null ? "—" : engine.Result.Count.ToString("N0")),
                 "Распознавание")));
             Ui.Open(menu, null);
         }
@@ -332,8 +332,8 @@ namespace SnowmanHelper
             if (r == null || engine.Board == null || engine.Board[i] != 0 || r.Total == 0 || r.Found == Field.Cases) return null;
             string[] names = { "Предмет", "Предмет с рамкой", "Кейс", "Кейс с рамкой" };
             var rows = Enumerable.Range(0, 4).Where(k => r.Outcomes[i, k] > 0).OrderByDescending(k => r.Outcomes[i, k])
-                .Select(k => names[k] + "  ·  " + ((double)r.Outcomes[i, k] / r.Total).ToString("P0") + "  ·  останется " + r.Outcomes[i, k].ToString("N0"));
-            return "Что если открыть " + Field.Name(i) + "?  Сейчас вариантов " + r.Total.ToString("N0") + "\n" + string.Join("\n", rows);
+                .Select(k => names[k] + "  ·  " + ((double)r.Outcomes[i, k] / r.Total).ToString("P0") + (engine.Learned ? "" : "  ·  останется " + r.Outcomes[i, k].ToString("N0")));
+            return "Что если открыть " + Field.Name(i) + "?  Сейчас вариантов " + r.Count.ToString("N0") + "\n" + string.Join("\n", rows);
         }
 
         CellLook Look(int i)
@@ -354,7 +354,7 @@ namespace SnowmanHelper
             if (r == null || r.Best < 0) return c;
             c.Text = r.Hits[i] == 0 ? "–" : r.Chance(i);
             c.Ink = r.Hits[i] == 0 ? Theme.Mix(soft, panel, .45) : r.Hits[i] == r.Total ? accent : ink;
-            bool start = r.Total == Field.LayoutCount, pick = !options.PanelHints && engine.Picks.Contains(i);
+            bool start = r.Count == Field.LayoutCount, pick = !options.PanelHints && engine.Picks.Contains(i);
             if (start && !pick && i != r.Best && !options.Heat) { c.Text = "·"; c.Ink = soft; }
             if (options.Heat && r.Hits[i] > 0)
             {
@@ -441,7 +441,7 @@ namespace SnowmanHelper
                     card.Width = 91;
                     picks.Children.Add(card.Gap(0, 0, 6));
                 }
-            odds.Text = advice ? "Кейс в " + r.Hits[r.Best].ToString("N0") + " из " + r.Total.ToString("N0") + " раскладок" : engine.Status;
+            odds.Text = advice && engine.Learned ? "Осталось раскладок: " + r.Count.ToString("N0") : advice ? "Кейс в " + r.Hits[r.Best].ToString("N0") + " из " + r.Total.ToString("N0") + " раскладок" : engine.Status;
             why.Text = advice ? engine.Why() : engine.Guidance();
             forecast.Visibility = advice ? Visibility.Visible : Visibility.Collapsed;
             if (!advice) return;
