@@ -6,3 +6,6 @@ checks.txt
 .vs/
 bin/
 obj/
+dist/
+/preview/
+tests/fixtures/

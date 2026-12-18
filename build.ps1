@@ -1,7 +1,17 @@
-$ErrorActionPreference="Stop"
+# Builds the program, runs the tests and packs dist\Snowman-Helper-<version>-Windows.zip.
+# Needs the .NET SDK: https://dotnet.microsoft.com/download
+$ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
-& "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /optimize+ /target:winexe /win32icon:Snowman.ico /out:"Snowman Helper.exe" /utf8output /codepage:65001 /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll /r:System.Web.Extensions.dll Backups.cs Reports.cs Planning.cs Insights.cs Session.cs Balance.cs Guide.cs Options.cs Tools.cs Studio.cs Journal.cs Dashboard.cs Comparison.cs Tactics.cs Editor.cs Vision.cs Solver.cs Helper.cs Tests.cs
-if ($LASTEXITCODE) {throw "Build failed"}
 
+dotnet build src -c Release -nologo
+if ($LASTEXITCODE) { throw "Build failed" }
+dotnet build tests/Tests.csproj -c Release -nologo
+if ($LASTEXITCODE) { throw "Test build failed" }
+& "tests/bin/Release/net48/Tests.exe" "tests/fixtures"
+if ($LASTEXITCODE) { throw "Tests failed" }
 
-
+$version = ([xml](Get-Content src/SnowmanHelper.csproj)).Project.PropertyGroup.Version
+New-Item -ItemType Directory -Force dist | Out-Null
+Copy-Item "src/bin/Release/net48/Snowman Helper.exe", "START.txt" dist -Force
+Compress-Archive -Path "dist/Snowman Helper.exe", "dist/START.txt" -DestinationPath "dist/Snowman-Helper-$version-Windows.zip" -Force
+Write-Output "Ready: dist/Snowman-Helper-$version-Windows.zip"
